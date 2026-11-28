@@ -1,5 +1,5 @@
 // FloppyURL PocketWeb Service Worker - Network First
-const CACHE_NAME = 'floppyurl-pocketweb-v6';
+const CACHE_NAME = 'floppyurl-pocketweb-v7';
 const ASSETS = [
   './',
   './index.html',

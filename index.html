@@ -629,6 +629,9 @@
           const resp = await fetch(edgeUrl);
           if (resp.ok) {
             const rawHtml = await resp.text();
+            if (rawHtml.includes('Access Denied') || rawHtml.includes('edgesuite.net') || rawHtml.includes('error code: 520') || rawHtml.length < 150) {
+              throw new Error('Blocked by WAF/CDN');
+            }
             originalBytes = rawHtml.length;
             html = sanitizeAndMinifyRawHTML(rawHtml, targetUrl, mode);
           } else {
@@ -970,9 +973,16 @@
         .replace(/<iframe\b[^<]*(?:(?!<\/iframe>)<[^<]*)*<\/iframe>/gi, '')
         .replace(/<!--[\s\S]*?-->/g, '');
 
-      // Injects base href & click interceptor
+      // Injects base href, readable theme style & click interceptor
+      const theme = document.body.getAttribute('data-theme') || 'dark';
+      const isDark = theme === 'dark';
       const injection = `
         <base href="${baseUrl}">
+        <style>
+          body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.6; max-width: 860px; margin: 0 auto; padding: 20px; background: ${isDark ? '#0f172a' : '#f8fafc'} !important; color: ${isDark ? '#e2e8f0' : '#1e293b'} !important; }
+          a { color: ${isDark ? '#38bdf8' : '#0284c7'} !important; }
+          img { max-width: 100%; height: auto; }
+        </style>
         <script>
           document.addEventListener('click', function(e){
             var a = e.target.closest('a');
