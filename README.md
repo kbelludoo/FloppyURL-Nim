@@ -1,7 +1,12 @@
-# ⚡ FloppyURL-Nim: 100% Pure Nim 2.2+ Engine
+# ⚡ FloppyURL-Nim: 100% Pure Nim 2.2+ Engine & Low-Bandwidth Miniaturizer
 
 > **A zero-dependency, ultra-lightweight reimplementation of FloppyURL & PocketWeb V2 written in 100% pure Nim 2.2+ with `--mm:orc`.**  
 > Formally validated and certified under the **Corretor Cego Protocol (Blind Reviewer)** with **0 Critical Defects**.
+
+🌐 **Live Web Proxy & Miniaturizer (GitHub Pages)**:  
+👉 **[https://kbelludoo.github.io/FloppyURL-Nim/](https://kbelludoo.github.io/FloppyURL-Nim/)**
+
+[![Live Demo](https://img.shields.io/badge/live--demo-GitHub_Pages-brightgreen?logo=github)](https://kbelludoo.github.io/FloppyURL-Nim/)
 
 [![Nim 2.2+](https://img.shields.io/badge/nim-2.2+-FFE953?logo=nim&logoColor=white)](https://nim-lang.org)
 [![Memory Manager](https://img.shields.io/badge/memory--manager-ORC-brightgreen)](https://nim-lang.org/docs/gc.html)
