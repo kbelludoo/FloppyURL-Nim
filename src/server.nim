@@ -2,7 +2,7 @@
 ## Implements P0 (strict validation, 413 limits, semantic codes, graceful shutdown),
 ## P1 (security headers, low latency), and P2 (healthchecks, structured logs).
 
-import std/[asynchttpserver, asyncdispatch, json, strutils, times, os, uri]
+import std/[asynchttpserver, asyncdispatch, json, strutils, times, os, uri, httpclient]
 import packager
 import router
 
@@ -68,6 +68,52 @@ proc sendTextResponse*(req: Request, code: HttpCode, content: string, contentTyp
   var headers = newHttpHeaders(headerList)
   await req.respond(code, content, headers)
 
+proc resolveTargetURL*(input: string): string =
+  let trimmed = input.strip()
+  if trimmed.len == 0:
+    return "https://www.r7.com"
+  let lower = trimmed.toLowerAscii()
+
+  # Search query prefixes
+  for pfix in ["pesquisa ", "pesquisar ", "busca ", "buscar ", "google ", "? "]:
+    if lower.startsWith(pfix):
+      let query = trimmed[pfix.len .. ^1].strip()
+      return "https://html.duckduckgo.com/html/?q=" & encodeUrl(query)
+
+  case lower:
+    of "r7", "www.r7", "r7.com": return "https://www.r7.com"
+    of "g1", "www.g1", "g1.globo": return "https://g1.globo.com"
+    of "globo", "www.globo", "globo.com": return "https://www.globo.com"
+    of "uol", "www.uol", "uol.com.br": return "https://www.uol.com.br"
+    of "terra", "terra.com.br": return "https://www.terra.com.br"
+    of "cnn", "cnnbrasil": return "https://www.cnnbrasil.com.br"
+    of "manafoot", "manafoot.com.br": return "https://manafoot.com.br"
+    of "wikipedia", "wiki": return "https://pt.wikipedia.org"
+    of "google": return "https://html.duckduckgo.com/html/?q=ultimas+noticias"
+    else: discard
+
+  if trimmed.startsWith("http://") or trimmed.startsWith("https://"):
+    let noProto = if trimmed.startsWith("https://"): trimmed[8..^1] else: trimmed[7..^1]
+    let host = if '/' in noProto: noProto[0 .. noProto.find('/') - 1] else: noProto
+    let hostLower = host.toLowerAscii()
+    case hostLower:
+      of "r7": return "https://www.r7.com"
+      of "manafoot": return "https://manafoot.com.br"
+      of "g1": return "https://g1.globo.com"
+      of "uol": return "https://www.uol.com.br"
+      else:
+        if '.' notin hostLower and hostLower != "localhost":
+          return "https://www." & hostLower & ".com"
+        return trimmed
+
+  if ' ' in trimmed:
+    return "https://html.duckduckgo.com/html/?q=" & encodeUrl(trimmed)
+
+  if '.' in trimmed:
+    return "https://" & trimmed
+
+  return "https://www." & trimmed & ".com"
+
 var reqCounter: int = 0
 
 proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
@@ -76,6 +122,33 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
   let reqId = if req.headers.hasKey("X-Request-ID"): $req.headers["X-Request-ID"] else: "req-" & $getTime().toUnix() & "-" & $reqCounter
 
   logJson("INFO", "Incoming HTTP request", [("path", path), ("method", $req.reqMethod), ("request_id", reqId)])
+
+  # Pure Nim Web Miniaturizer Proxy: /mini?url=...
+  if path == "/mini" or path == "/proxy" or path == "/search":
+    var queryInput = ""
+    for (k, v) in decodeQuery(req.url.query):
+      if k == "url" or k == "q":
+        queryInput = v
+
+    if queryInput.len == 0:
+      await req.sendTextResponse(Http400, "<h1>Erro: parâmetro 'url' ou 'q' ausente</h1>", "text/html; charset=utf-8", reqId)
+      return
+
+    let target = resolveTargetURL(queryInput)
+    logJson("INFO", "Nim Proxy Miniaturizing target URL", [("input", queryInput), ("resolved", target), ("request_id", reqId)])
+
+    var client = newAsyncHttpClient(userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FloppyURL-Nim/2.2")
+    try:
+      let resp = await client.get(target)
+      let rawContent = await resp.body
+      let cleaned = injectPocketWebScript(minifyHTML(rawContent), target)
+      await req.sendTextResponse(Http200, cleaned, "text/html; charset=utf-8", reqId)
+    except CatchableError as e:
+      logJson("ERROR", "Nim Proxy fetch failed", [("target", target), ("error", e.msg), ("request_id", reqId)])
+      await req.sendTextResponse(Http502, "<h1>Erro ao acessar " & target & " via Nim: " & e.msg & "</h1>", "text/html; charset=utf-8", reqId)
+    finally:
+      client.close()
+    return
 
   # 1. P0.3: Rigid payload body size limit check (<= 1MB)
   if req.body.len > MaxBodyBytes:

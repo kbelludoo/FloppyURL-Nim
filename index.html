@@ -367,12 +367,15 @@
 
       <div id="quick-shortcuts">
         <span>Atalhos:</span>
+        <a class="quick-link" data-url="https://www.r7.com">📰 R7</a>
+        <a class="quick-link" data-url="https://g1.globo.com">📰 G1</a>
+        <a class="quick-link" data-url="https://www.uol.com.br">📰 UOL</a>
+        <a class="quick-link" data-url="https://manafoot.com.br">⚽ ManaFoot</a>
         <a class="quick-link" data-url="https://html.duckduckgo.com/html/?q=ultimas+noticias+brasil">🔍 Notícias Brasil</a>
         <a class="quick-link" data-url="https://html.duckduckgo.com/html/?q=tecnologia+ia">🔍 Tecnologia IA</a>
-        <a class="quick-link" data-url="https://en.wikipedia.org/wiki/Internet">Wikipedia</a>
+        <a class="quick-link" data-url="https://pt.wikipedia.org">Wikipedia</a>
         <a class="quick-link" data-url="https://news.ycombinator.com">Hacker News</a>
         <a class="quick-link" data-url="https://lite.cnn.com">CNN Lite</a>
-        <a class="quick-link" data-url="https://g1.globo.com">G1</a>
       </div>
     </div>
   </header>
@@ -457,15 +460,41 @@
       return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
     }
 
+    const KNOWN_PORTALS = {
+      'r7': 'https://www.r7.com',
+      'www.r7': 'https://www.r7.com',
+      'r7.com': 'https://www.r7.com',
+      'g1': 'https://g1.globo.com',
+      'globo': 'https://www.globo.com',
+      'uol': 'https://www.uol.com.br',
+      'terra': 'https://www.terra.com.br',
+      'manafoot': 'https://manafoot.com.br',
+      'manafoot.com.br': 'https://manafoot.com.br',
+      'cnn': 'https://www.cnnbrasil.com.br',
+      'folha': 'https://www.folha.uol.com.br',
+      'estadao': 'https://www.estadao.com.br',
+      'wikipedia': 'https://pt.wikipedia.org',
+      'wiki': 'https://pt.wikipedia.org',
+      'youtube': 'https://www.youtube.com',
+      'reddit': 'https://www.reddit.com',
+      'github': 'https://github.com'
+    };
+
     function isLikelyURL(text) {
       text = text.trim();
       if (!text) return false;
-      // If contains spaces, definitely a search query
+      if (text.startsWith('?')) return false;
+      const lower = text.toLowerCase();
+      if (KNOWN_PORTALS[lower]) return true;
       if (/\s/.test(text)) return false;
       // If starts with protocol
-      if (/^https?:\/\//i.test(text)) return true;
-      // If looks like domain with dot (e.g. g1.globo.com, wikipedia.org, nim-lang.org)
-      if (/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(\/.*)?$/i.test(text)) return true;
+      if (/^https?:\/\//i.test(text)) {
+        return true;
+      }
+      // If looks like domain with dot (e.g. g1.globo.com, wikipedia.org, manafoot.com.br)
+      if (/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(\/.*)?$/i.test(text)) {
+        return true;
+      }
       return false;
     }
 
@@ -488,15 +517,47 @@
     function processInputToURL(input) {
       input = input.trim();
       if (!input) return '';
-      if (isLikelyURL(input)) {
-        if (!/^https?:\/\//i.test(input)) {
-          return 'https://' + input;
+
+      // Check explicit search prefixes (e.g. "pesquisa r7", "pesquisar r7", "? r7", "google r7")
+      const lower = input.toLowerCase();
+      const searchPrefixes = ['?', 'pesquisa ', 'pesquisar ', 'buscar ', 'busca ', 'google '];
+      for (const prefix of searchPrefixes) {
+        if (lower.startsWith(prefix)) {
+          const q = input.substring(prefix.length).trim();
+          return 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q || 'ultimas noticias');
+        }
+      }
+
+      // Check known portal shortcuts
+      if (KNOWN_PORTALS[lower]) {
+        return KNOWN_PORTALS[lower];
+      }
+
+      // If user typed e.g. https://r7 or https://manafoot without TLD
+      if (/^https?:\/\//i.test(input)) {
+        const host = input.replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+        if (KNOWN_PORTALS[host]) {
+          return KNOWN_PORTALS[host];
+        }
+        if (!host.includes('.') && host !== 'localhost') {
+          return `https://www.${host}.com`;
         }
         return input;
-      } else {
-        // Automatically turns search terms into a fast, ad-free web search
+      }
+
+      // If text has spaces, it's definitely a web search
+      if (/\s/.test(input)) {
         return 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(input);
       }
+
+      // If has domain dots (e.g. g1.globo.com, manafoot.com.br, wikipedia.org)
+      if (/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(\/.*)?$/i.test(input)) {
+        return 'https://' + input;
+      }
+
+      // Single word without dot (e.g. typed "r7" or "noticias"):
+      // If it looks like a brand/site name, resolve to www.<word>.com, but if not found search web
+      return 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(input);
     }
 
     // --- Decompression for FloppyURL Hash Bootloader ---
@@ -589,16 +650,25 @@
               throw new Error('Local Nim offline');
             }
           } catch (e3) {
+            const cleanTarget = targetUrl.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+            const searchUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(cleanTarget)}`;
             html = `
               <div style="font-family:system-ui; padding:40px; text-align:center; color:#e2e8f0; background:#0f172a; min-height:100vh;">
-                <h2 style="color:#f87171; margin-bottom:12px;">⚠️ Não foi possível carregar a página</h2>
-                <p style="color:#94a3b8; max-width:500px; margin:0 auto 20px;">
-                  O site <code>${targetUrl}</code> bloqueou a rota ou não respondeu a tempo.
+                <h2 style="color:#f87171; margin-bottom:12px;">⚠️ Não foi possível carregar a rota direta</h2>
+                <p style="color:#94a3b8; max-width:550px; margin:0 auto 20px; line-height:1.6;">
+                  O site <code>${escapeHtml(targetUrl)}</code> bloqueou a rota direta ou não respondeu a tempo.<br>
+                  Deseja abrir a pesquisa web correspondente ou tentar a versão oficial?
                 </p>
-                <button onclick="window.parent.postMessage({type:'POCKET_NAV', url:'${targetUrl}'}, '*')" 
-                        style="padding:10px 20px; background:#38bdf8; color:#000; font-weight:bold; border:none; border-radius:6px; cursor:pointer;">
-                  Tentar Novamente ↺
-                </button>
+                <div style="display:flex; justify-content:center; gap:12px; flex-wrap:wrap;">
+                  <button onclick="window.parent.postMessage({type:'POCKET_NAV', url:'${searchUrl}'}, '*')" 
+                          style="padding:10px 20px; background:#38bdf8; color:#000; font-weight:bold; border:none; border-radius:6px; cursor:pointer;">
+                    🔍 Pesquisar "${escapeHtml(cleanTarget)}" na Web
+                  </button>
+                  <button onclick="window.parent.postMessage({type:'POCKET_NAV', url:'https://www.${escapeHtml(cleanTarget)}.com'}, '*')" 
+                          style="padding:10px 20px; background:#1e293b; color:#38bdf8; border:1px solid #38bdf8; font-weight:bold; border-radius:6px; cursor:pointer;">
+                    🌐 Abrir www.${escapeHtml(cleanTarget)}.com
+                  </button>
+                </div>
               </div>
             `;
           }
