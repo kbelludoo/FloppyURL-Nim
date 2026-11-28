@@ -1,0 +1,12 @@
+=== RTK COMPRESSAO DE TOKENS ===
+Raw Bytes: 74
+Compressed Bytes: 28
+Redução: 46 bytes economizados
+Resultado Comprimido:
+---
+Error: Failed
+
+line 1
+line 2
+---
+VERDICT: PASS

@@ -1,0 +1,5 @@
+=== MEDICAO DE LATENCIA P99 (P1.1) ===
+Amostras: 100 requisições
+Latência P50: 0.1767 ms
+Latência P99: 0.2042 ms (Teto exigido: <= 50.0 ms)
+VERDICT: PASS

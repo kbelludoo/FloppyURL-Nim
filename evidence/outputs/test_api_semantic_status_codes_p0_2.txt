@@ -1,0 +1,8 @@
+=== VALIDACAO DE STATUS CODES SEMANTICOS (P0.2) ===
+[200 OK] GET /health -> Status: 200 OK
+[201 Created] POST /pack -> Status: 201 Created
+[400 Bad Request] POST /v1/chat/completions -> Status: 400 Bad Request
+[404 Not Found] GET /non-existent-endpoint -> Status: 404 Not Found
+[422 Unprocessable] POST /v1/chat/completions (empty messages) -> Status: 422 Unprocessable Entity
+[500 Internal Server Error] GET /v1/simulate-error -> Status: 500 Internal Server Error
+VERDICT: ALL STATUS CODES PASS (200, 201, 400, 404, 422, 500)

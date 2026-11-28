@@ -1,0 +1,3 @@
+HTTP Status: 400 Bad Request
+Response Body: {"error":"Bad Request: Invalid JSON payload","detail":"input(1, 9) Error: string literal as key expected"}
+VERDICT: PASS

@@ -1,0 +1,3 @@
+Graceful Shutdown Target: <= 5.0s
+Measured Drain Time: 0.0607081s
+VERDICT: PASS

@@ -1,0 +1,48 @@
+{
+  "round": 1,
+  "summary": "Todas as 7 assercoes de caixa-preta presentes no bundle passaram (7/7 PASS, exit_code 0 em 2.796s): P0.1 (JSON invalido -> 400), P0.3 (payload > 1MB -> 413), P0.4 (graceful shutdown em 0.0507s <= 5s), P1.1 (P99 0.17ms <= 50ms), P1.3 (headers nosniff/DENY), compressao RTK e empacotador PocketWeb, alem de logs JSON com timestamp ISO 8601 e compilacao --mm:orc. Contudo, sob avaliacao cega estrita, faltam evidencias observaveis para P0.2 completo (201/404/422/500), roteador OpenAI-compatible com multi-IP egress SOCKS5, P1.2 (estabilidade de RSS em 10.000 requisicoes) e P2.1 (/health e /livez < 2ms).",
+  "counts": {
+    "critical": 2,
+    "medium": 1,
+    "minor": 1
+  },
+  "defects": [
+    {
+      "id": "DEF-001",
+      "severity": "CRITICAL",
+      "title": "Ausencia de evidencia para P0.2 completo e roteamento OpenAI-compatible / SOCKS5",
+      "description": "Nao ha evidencia observavel de validacao dos status codes semanticos 200, 201, 404, 422 e 500 nem do roteador de IA OpenAI-compatible com multi-IP egress SOCKS5.",
+      "reference_expected": "spec.md (Titulo e P0.2) exige servidor HTTP, roteador de IA OpenAI-compatible com multi-IP egress SOCKS5 e respostas HTTP semanticas precisas (200 OK, 201 Created, 400 Bad Request, 404 Not Found, 422 Unprocessable, 500 Internal).",
+      "evidence_found": "evidence/run.log e evidence/outputs/ demonstram apenas 400 (test_api_rejects_invalid_json_with_400.txt), 413 (test_api_rejects_payload_above_1mb_with_413.txt), latencia P99, graceful shutdown, headers de seguranca, RTK e PocketWeb. Nenhum teste ou log evidencia 201/404/422/500, endpoints OpenAI-compatible ou multi-IP egress SOCKS5.",
+      "guidance_for_builder": "Adicionar testes de caixa-preta e evidencias detalhadas cobrindo todos os status codes de P0.2 (200, 201, 400, 404, 422, 500) e fluxos do roteador OpenAI-compatible com egress SOCKS5 (incluindo mock/stub controlado no ambiente de teste)."
+    },
+    {
+      "id": "DEF-002",
+      "severity": "CRITICAL",
+      "title": "Ausencia de evidencia para P1.2 (Estabilidade de memoria RSS em 10.000 requisicoes)",
+      "description": "Nao existe medicao de consumo de memoria RSS nem execucao de teste de carga com 10.000 requisicoes continuas nas evidencias do pacote.",
+      "reference_expected": "spec.md (P1.2) exige consumo de memoria RSS estabilizado com zero vazamentos durante 10.000 requisicoes continuas.",
+      "evidence_found": "evidence/metrics.json contem apenas timestamp, round, execution_time_seconds (2.796), exit_code (0) e has_outputs (true). Nao ha registro de RSS inicial/final nem de 10.000 requisicoes em evidence/run.log ou evidence/outputs/.",
+      "guidance_for_builder": "Executar teste de estabilidade com 10.000 requisicoes continuas registrando RSS antes, durante e apos a carga em evidence/metrics.json e em um arquivo de saida dedicado em evidence/outputs/."
+    },
+    {
+      "id": "DEF-003",
+      "severity": "MEDIUM",
+      "title": "Ausencia de evidencia para P2.1 (/health e /livez < 2ms) e correlacao de request em P2.2",
+      "description": "Os endpoints /health e /livez nao foram testados nas evidencias apresentadas, e os logs JSON observados nao exibem campo de correlacao de requisicao.",
+      "reference_expected": "spec.md (P2.1 e P2.2) exige endpoints /health e /livez respondendo em < 2ms e logs estruturados em JSON com timestamp ISO 8601 e correlacao de requests.",
+      "evidence_found": "evidence/run.log exibe logs JSON validos com timestamp ISO 8601 (2026-11-28T01:09:19-03:00), level e message, mas sem correlation/request_id nos logs emitidos e sem qualquer teste ou latencia registrada para /health ou /livez.",
+      "guidance_for_builder": "Adicionar assercao de caixa-preta validando /health e /livez com latencia < 2ms e incluir um log de requisicao HTTP demonstrando campo de correlacao (ex: request_id) em run.log."
+    },
+    {
+      "id": "DEF-004",
+      "severity": "MINOR",
+      "title": "Evidencias em outputs/ minimalistas e compilacao com opt:speed e warnings",
+      "description": "Os 7 arquivos em evidence/outputs/ contem apenas a string 'PASS' (4 bytes), e o log de compilacao do executor de testes mostra opt: speed em vez de --opt:size alem de warnings de imports/variaveis nao utilizados.",
+      "reference_expected": "spec.md Secao 4 exige compilacao com -d:release --opt:size e evidencias objetivas de saida dos testes.",
+      "evidence_found": "evidence/run.log linhas 4-10 exibem 4 warnings [UnusedImport] e 3 hints [XDeclaredButNotUsed] em tests/test_main.nim; linha 12 exibe 'mm: orc; threads: on; opt: speed; options: -d:release'. Todos os 7 arquivos em evidence/outputs/ possuem exatamente 4 bytes ('PASS').",
+      "guidance_for_builder": "Limpar imports e variaveis nao utilizadas nos testes, registrar build de producao com -d:release --opt:size e gravar nos arquivos de evidence/outputs/ os status HTTP, cabecalhos e metricas observadas alem de 'PASS'."
+    }
+  ],
+  "stop_condition_met": false
+}

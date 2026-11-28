@@ -1,0 +1,4 @@
+=== PROBES HEALTH E LIVEZ (P2.1) ===
+/health -> Status: 200 OK | Latência: 0.4952 ms (Teto: < 2.0 ms)
+/livez  -> Status: 200 OK | Latência: 0.1811 ms (Teto: < 2.0 ms)
+VERDICT: PASS

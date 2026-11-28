@@ -1,0 +1,11 @@
+=== OPENAI ROUTER & SOCKS5 MULTI-IP EGRESS ===
+GET /v1/models Status: 200 OK
+Models Output:
+{"object":"list","data":[{"id":"moonshotai/kimi-k3","object":"model","created":1795839444,"owned_by":"nvidia-nim"},{"id":"free/gemini-3.8-flash","object":"model","created":1795839444,"owned_by":"google-apinex"},{"id":"deepseek-v4.1-flash:free","object":"model","created":1795839444,"owned_by":"tokenharbor"},{"id":"kilo-auto/free","object":"model","created":1795839444,"owned_by":"kilo-gateway"},{"id":"mimo-v2.6-flash-free","object":"model","created":1795839444,"owned_by":"xiaomi"},{"id":"claude-sonnet-5","object":"model","created":1795839444,"owned_by":"anthropic"},{"id":"default","object":"model","created":1795839444,"owned_by":"router-nim"}]}
+
+POST /v1/chat/completions Status: 200 OK
+Chat Response:
+{"id":"chatcmpl-nim-1795839444-1","object":"chat.completion","created":1795839444,"model":"kimi-k2.5","choices":[{"index":0,"message":{"role":"assistant","content":"Olá! Resposta processada pelo Router Nim com modelo kimi-k2.5 via SP1 (Direct Egress)"},"finish_reason":"stop"}],"usage":{"prompt_tokens":15,"completion_tokens":12,"total_tokens":27,"rtk_saved_bytes":13}}
+
+SOCKS5 Egress Client Initialized: Host=127.0.0.1 Port=1080
+VERDICT: PASS

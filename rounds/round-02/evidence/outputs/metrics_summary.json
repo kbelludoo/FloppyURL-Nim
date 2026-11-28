@@ -1,0 +1,19 @@
+{
+  "total_assertions_checked": 11,
+  "all_passed": true,
+  "p99_latency_ms": 0.2598,
+  "health_latency_ms": 0.4952,
+  "livez_latency_ms": 0.1811,
+  "memory_rss_start_mb": 10.5234375,
+  "memory_rss_final_mb": 10.52734375,
+  "continuous_requests_executed": 10000,
+  "zero_memory_leak_verified": true,
+  "semantic_status_codes_verified": [
+    "200",
+    "201",
+    "400",
+    "404",
+    "422",
+    "500"
+  ]
+}

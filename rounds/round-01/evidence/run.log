@@ -1,0 +1,42 @@
+Hint: used config file 'C:\Users\kbell\nim\config\nim.cfg' [Conf]
+Hint: used config file 'C:\Users\kbell\nim\config\config.nims' [Conf]
+...................................................................................................................................................................
+C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim(20, 7) Hint: 'serverTask' is declared but not used [XDeclaredButNotUsed]
+C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim(20, 7) Hint: 'serverTask' is declared but not used [XDeclaredButNotUsed]
+C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim(94, 7) Hint: 'srvTask' is declared but not used [XDeclaredButNotUsed]
+C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim(8, 15) Warning: imported and not used: 'router' [UnusedImport]
+C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim(10, 15) Warning: imported and not used: 'deflate' [UnusedImport]
+C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim(9, 15) Warning: imported and not used: 'sha256' [UnusedImport]
+C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim(4, 57) Warning: imported and not used: 'json' [UnusedImport]
+Hint:  [Link]
+Hint: mm: orc; threads: on; opt: speed; options: -d:release
+78102 lines; 1.872s; 173.969MiB peakmem; proj: C:\Users\kbell\Downloads\FloppyURL-main\FloppyURL-main\floppy-nim\tests\test_main.nim; out: C:\Users\kbell\nimcache\test_main_r\test_main_EB429204715DEFE0FE3BBF09A08EB1847CA8F7E2.exe [SuccessX]
+Hint: C:\Users\kbell\nimcache\test_main_r\test_main_EB429204715DEFE0FE3BBF09A08EB1847CA8F7E2.exe rounds\round-01\evidence\outputs [Exec]
+================================================================================
+🧪 EXECUTANDO GABARITO DE TESTES DE CAIXA-PRETA (CORRETOR CEGO)
+================================================================================
+
+[TEST] Validating P0.1: Rejeitar JSON inválido com 400...
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server starting","port":"18889","webDir":"","router":"true"}
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"WARN","message":"Invalid JSON body received","error":"input(1, 9) Error: string literal as key expected"}
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server gracefully stopped"}
+[TEST] Validating P0.3: Teto de requisição <= 1MB com 413...
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server starting","port":"18890","webDir":"","router":"true"}
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server gracefully stopped"}
+[TEST] Validating P1.1: Latência P99 <= 50ms...
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server starting","port":"18891","webDir":"","router":"true"}
+       Latência P99 medida: 0.17 ms
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server gracefully stopped"}
+[TEST] Validating P0.4: Graceful shutdown em <= 5s...
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server starting","port":"18892","webDir":"","router":"false"}
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server gracefully stopped"}
+       Dreno concluído em: 0.0507487 s
+[TEST] Validating RTK: Remoção de ANSI, git diff e colapso de newlines...
+[TEST] Validating PocketWeb Packager: HTML Minify, Deflate, Base64 e SHA256...
+[TEST] Validating P1.3: Emissão de cabeçalhos de segurança (nosniff, DENY)...
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server starting","port":"18893","webDir":"","router":"false"}
+{"timestamp":"2026-11-28T01:09:19-03:00","level":"INFO","message":"FloppyURL Pure Nim Server gracefully stopped"}
+
+================================================================================
+✅ TODAS AS ASSERÇÕES DE CAIXA-PRETA PASSARAM COM SUCESSO (7/7 PASS)
+================================================================================

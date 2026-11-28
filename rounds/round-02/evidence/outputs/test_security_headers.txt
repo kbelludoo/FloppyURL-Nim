@@ -1,0 +1,6 @@
+=== CABECALHOS DE SEGURANCA E CORRELACAO (P1.3 / P2.2) ===
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Server: FloppyURL-Nim/2.2
+X-Request-ID: req-1795839470
+VERDICT: PASS
