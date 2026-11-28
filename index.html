@@ -694,40 +694,129 @@
 
     // --- HTML Cleaner & Sanitizer ---
     function renderCleanHTML(markdownOrText, baseUrl, mode) {
-      // Basic markdown to clean semantic HTML
-      let lines = markdownOrText.split('\n');
       let title = '';
-      let bodyHtml = '';
+      let isSearch = baseUrl.includes('duckduckgo.com') || baseUrl.includes('search?');
 
-      for (let line of lines) {
+      // Check title from metadata
+      for (let line of markdownOrText.split('\n')) {
         let trimmed = line.trim();
         if (trimmed.startsWith('Title:')) {
           title = trimmed.replace('Title:', '').trim();
-          continue;
+          break;
         }
-        if (trimmed.startsWith('URL Source:')) continue;
-        if (trimmed.startsWith('Markdown Content:')) continue;
+      }
 
-        // Headers
-        if (trimmed.startsWith('### ')) {
-          bodyHtml += `<h3>${escapeHtml(trimmed.substring(4))}</h3>\n`;
-        } else if (trimmed.startsWith('## ')) {
-          bodyHtml += `<h2>${escapeHtml(trimmed.substring(3))}</h2>\n`;
-        } else if (trimmed.startsWith('# ')) {
-          bodyHtml += `<h1>${escapeHtml(trimmed.substring(2))}</h1>\n`;
-        } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-          bodyHtml += `<li>${parseInlineLinks(trimmed.substring(2), baseUrl)}</li>\n`;
-        } else if (trimmed.length > 0) {
-          bodyHtml += `<p>${parseInlineLinks(trimmed, baseUrl)}</p>\n`;
-        }
+      if (title.toLowerCase().includes('at duckduckgo')) {
+        isSearch = true;
       }
 
       const theme = document.body.getAttribute('data-theme') || 'dark';
       const isDark = theme === 'dark';
-      const bg = isDark ? '#0f172a' : '#ffffff';
-      const text = isDark ? '#e2e8f0' : '#0f172a';
+      const bg = isDark ? '#0f172a' : '#f8fafc';
+      const text = isDark ? '#e2e8f0' : '#1e293b';
       const linkColor = isDark ? '#38bdf8' : '#0284c7';
-      const cardBg = isDark ? '#1e293b' : '#f1f5f9';
+      const cardBg = isDark ? '#1e293b' : '#ffffff';
+      const cardBorder = isDark ? '#334155' : '#e2e8f0';
+      const domainColor = isDark ? '#34d399' : '#059669';
+
+      let bodyHtml = '';
+
+      if (isSearch) {
+        // Dedicated High-End Search Engine Results Parser
+        const parts = markdownOrText.split(/^##\s+\[/m);
+        let cardsHtml = '';
+        let resultCount = 0;
+
+        for (let i = 1; i < parts.length; i++) {
+          const part = parts[i];
+          const cb = part.indexOf('](');
+          if (cb === -1) continue;
+          const rawTitle = part.substring(0, cb).replace(/\*\*/g, '').trim();
+          const after = part.substring(cb + 2);
+          const cp = after.indexOf(')');
+          if (cp === -1) continue;
+          const cleanUrl = unwrapSearchURL(after.substring(0, cp).trim());
+          const rest = after.substring(cp + 1);
+
+          let snippet = '';
+          const lines = rest.split('\n');
+          for (let l of lines) {
+            let trimmed = l.trim();
+            if (!trimmed || trimmed.startsWith('[![') || trimmed.startsWith('[](') || trimmed.startsWith('MENU')) continue;
+            // Ignore raw domain anchor lines e.g. [www.domain.com](...)
+            if (/^\[[^\]]*\.(com|org|net|br|io|gov|edu)[^\]]*\]\(/.test(trimmed)) continue;
+            // Strip markdown link brackets while keeping text
+            trimmed = trimmed.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+            trimmed = trimmed.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+            if (trimmed.length > 10) {
+              snippet += trimmed + ' ';
+            }
+          }
+
+          let domain = cleanUrl;
+          try {
+            const u = new URL(cleanUrl);
+            domain = u.hostname + (u.pathname && u.pathname !== '/' ? u.pathname : '');
+          } catch {}
+
+          if (!snippet.trim()) {
+            snippet = 'Clique para abrir e navegar no site com economia de 99% de dados.';
+          }
+
+          resultCount++;
+          cardsHtml += `
+            <article class="search-card">
+              <div class="search-url-row">
+                <span class="search-globe">🌐</span>
+                <span class="search-domain">${escapeHtml(domain)}</span>
+              </div>
+              <h3 class="search-title">
+                <a href="${escapeHtml(cleanUrl)}">${escapeHtml(rawTitle)}</a>
+              </h3>
+              <p class="search-snippet">${snippet.trim()}</p>
+            </article>
+          `;
+        }
+
+        const queryTerm = title.replace(/\s+at\s+DuckDuckGo/i, '').replace(/DuckDuckGo/i, '').trim();
+        bodyHtml = `
+          <div class="search-container">
+            <div class="search-header-bar">
+              <div>
+                <h2 style="font-size:1.3rem; margin:0; color:${isDark ? '#f8fafc' : '#0f172a'};">
+                  🔍 Resultados para: <span style="color:${linkColor}; font-weight:700;">${escapeHtml(queryTerm || 'Pesquisa')}</span>
+                </h2>
+                <span style="font-size:0.8rem; color:#94a3b8;">${resultCount} sites encontrados • Modo ultraleve sem rastreadores</span>
+              </div>
+            </div>
+            ${cardsHtml || '<p style="text-align:center; padding:30px; color:#94a3b8;">Nenhum resultado encontrado para esta consulta.</p>'}
+          </div>
+        `;
+      } else {
+        // Standard Web Article / Portal Parser (R7, G1, Wikipedia, etc.)
+        let lines = markdownOrText.split('\n');
+        for (let line of lines) {
+          let trimmed = line.trim();
+          if (!trimmed) continue;
+          if (trimmed.startsWith('Title:') || trimmed.startsWith('URL Source:') || trimmed.startsWith('Markdown Content:') || trimmed.startsWith('Published Time:')) continue;
+          if (trimmed.startsWith('[](') || trimmed.startsWith('MENU') || trimmed.startsWith('voltar') || trimmed === 'voltar') continue;
+
+          // Headers
+          if (trimmed.startsWith('### ')) {
+            bodyHtml += `<h3>${parseInline(trimmed.substring(4), baseUrl)}</h3>\n`;
+          } else if (trimmed.startsWith('## ')) {
+            bodyHtml += `<h2>${parseInline(trimmed.substring(3), baseUrl)}</h2>\n`;
+          } else if (trimmed.startsWith('# ')) {
+            bodyHtml += `<h1>${parseInline(trimmed.substring(2), baseUrl)}</h1>\n`;
+          } else if (trimmed.startsWith('> ')) {
+            bodyHtml += `<blockquote>${parseInline(trimmed.substring(2), baseUrl)}</blockquote>\n`;
+          } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+            bodyHtml += `<li>${parseInline(trimmed.substring(2), baseUrl)}</li>\n`;
+          } else {
+            bodyHtml += `<p>${parseInline(trimmed, baseUrl)}</p>\n`;
+          }
+        }
+      }
 
       return `<!DOCTYPE html>
 <html>
@@ -739,30 +828,99 @@
   <style>
     * { box-sizing: border-box; }
     body {
-      font-family: system-ui, -apple-system, sans-serif;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
       line-height: 1.65;
-      padding: 24px 20px;
+      padding: 20px 16px;
       max-width: 860px;
       margin: 0 auto;
       background: ${bg};
       color: ${text};
     }
-    h1, h2, h3 { line-height: 1.3; margin: 1.4em 0 0.5em; color: ${isDark ? '#f8fafc' : '#0f172a'}; }
-    h1 { font-size: 1.8rem; border-bottom: 2px solid ${isDark ? '#334155' : '#e2e8f0'}; padding-bottom: 8px; }
-    p { margin-bottom: 1em; font-size: 1.05rem; }
-    li { margin-bottom: 0.5em; margin-left: 20px; }
-    a { color: ${linkColor}; text-decoration: underline; text-underline-offset: 3px; }
-    a:hover { opacity: 0.8; }
-    code { font-family: monospace; background: ${cardBg}; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
     .site-bar {
       font-size: 0.8rem;
-      padding: 8px 12px;
+      padding: 10px 14px;
       background: ${cardBg};
-      border-radius: 6px;
-      margin-bottom: 24px;
+      border: 1px solid ${cardBorder};
+      border-radius: 8px;
+      margin-bottom: 20px;
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    h1, h2, h3 { line-height: 1.35; margin: 1.3em 0 0.5em; color: ${isDark ? '#f8fafc' : '#0f172a'}; font-weight: 700; }
+    h1 { font-size: 1.7rem; border-bottom: 2px solid ${cardBorder}; padding-bottom: 8px; }
+    h2 { font-size: 1.35rem; }
+    h3 { font-size: 1.15rem; }
+    p { margin-bottom: 1.1em; font-size: 1.02rem; word-break: break-word; }
+    li { margin-bottom: 0.5em; margin-left: 20px; font-size: 1rem; }
+    a { color: ${linkColor}; text-decoration: underline; text-underline-offset: 3px; font-weight: 500; }
+    a:hover { opacity: 0.8; text-decoration: underline; }
+    blockquote { border-left: 3px solid ${linkColor}; margin: 1em 0; padding-left: 14px; color: #94a3b8; font-style: italic; }
+    code { font-family: monospace; background: ${cardBg}; padding: 2px 6px; border-radius: 4px; font-size: 0.9em; }
+
+    /* Search Results Cards */
+    .search-container {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .search-header-bar {
+      padding: 12px 16px;
+      background: ${cardBg};
+      border: 1px solid ${cardBorder};
+      border-radius: 8px;
+      margin-bottom: 6px;
+    }
+    .search-card {
+      background: ${cardBg};
+      border: 1px solid ${cardBorder};
+      border-radius: 10px;
+      padding: 16px 20px;
+      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .search-card:hover {
+      border-color: ${linkColor};
+      transform: translateY(-2px);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+    }
+    .search-url-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.82rem;
+      color: ${domainColor};
+      font-family: monospace;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .search-title {
+      font-size: 1.18rem;
+      margin: 0;
+      line-height: 1.35;
+    }
+    .search-title a {
+      color: ${linkColor};
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .search-title a:hover {
+      text-decoration: underline;
+    }
+    .search-snippet {
+      font-size: 0.93rem;
+      line-height: 1.55;
+      color: ${isDark ? '#94a3b8' : '#475569'};
+      margin: 0;
+    }
+    .search-snippet strong {
+      color: ${text};
+      font-weight: 600;
     }
   </style>
 </head>
@@ -771,7 +929,7 @@
     <span>🌐 Fonte: <strong>${escapeHtml(baseUrl)}</strong></span>
     <span>⚡ FloppyURL PocketWeb (99% economia)</span>
   </div>
-  ${title ? `<h1>${escapeHtml(title)}</h1>` : ''}
+  ${(!isSearch && title) ? `<h1>${escapeHtml(title)}</h1>` : ''}
   ${bodyHtml}
   <script>
     document.addEventListener('click', function(e) {
@@ -786,12 +944,22 @@
 </html>`;
     }
 
-    function parseInlineLinks(text, baseUrl) {
-      // Replace [Label](URL) with <a href="...">Label</a> and unwrap search engine redirect links
-      return text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(match, label, url) {
+    function parseInline(text, baseUrl) {
+      // Strip empty links: [](url)
+      text = text.replace(/\[\s*\]\([^)]*\)/g, '');
+      // Strip standalone image labels: [![Image...](...)...]
+      text = text.replace(/\[!\[Image[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '');
+      text = text.replace(/\[Image\s*\d+\]:?/gi, '');
+      // Bold: **text**
+      text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      // Italic: *text*
+      text = text.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+      // Inline links: [Label](URL)
+      text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(match, label, url) {
         const finalUrl = unwrapSearchURL(url);
-        return `<a href="${escapeHtml(finalUrl)}">${escapeHtml(label)}</a>`;
+        return `<a href="${escapeHtml(finalUrl)}">${label}</a>`;
       });
+      return text;
     }
 
     function sanitizeAndMinifyRawHTML(rawHtml, baseUrl, mode) {
