@@ -345,14 +345,14 @@
           type="text" 
           id="urlInput" 
           class="url-input" 
-          placeholder="Digite qualquer site (ex: globo.com, wikipedia.org, cnn.com, news.ycombinator.com)..." 
+          placeholder="🔍 Pesquise na Web (Google/Web) ou digite um site (ex: noticias hoje, g1.globo.com, wikipedia)..." 
           autocomplete="off"
           required
         />
         <button type="button" class="clear-btn" id="clearBtn">✕</button>
       </div>
       <button type="submit" class="btn-submit" id="btnGo">
-        <span>Navegar Mini</span>
+        <span id="btnGoText">Pesquisar / Ir</span>
         <span>🚀</span>
       </button>
     </form>
@@ -367,9 +367,10 @@
 
       <div id="quick-shortcuts">
         <span>Atalhos:</span>
-        <a class="quick-link" data-url="https://news.ycombinator.com">Hacker News</a>
+        <a class="quick-link" data-url="https://html.duckduckgo.com/html/?q=ultimas+noticias+brasil">🔍 Notícias Brasil</a>
+        <a class="quick-link" data-url="https://html.duckduckgo.com/html/?q=tecnologia+ia">🔍 Tecnologia IA</a>
         <a class="quick-link" data-url="https://en.wikipedia.org/wiki/Internet">Wikipedia</a>
-        <a class="quick-link" data-url="https://lobste.rs">Lobsters</a>
+        <a class="quick-link" data-url="https://news.ycombinator.com">Hacker News</a>
         <a class="quick-link" data-url="https://lite.cnn.com">CNN Lite</a>
         <a class="quick-link" data-url="https://g1.globo.com">G1</a>
       </div>
@@ -456,13 +457,46 @@
       return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
     }
 
-    function normalizeURL(raw) {
-      raw = raw.trim();
-      if (!raw) return '';
-      if (!/^https?:\/\//i.test(raw)) {
-        raw = 'https://' + raw;
+    function isLikelyURL(text) {
+      text = text.trim();
+      if (!text) return false;
+      // If contains spaces, definitely a search query
+      if (/\s/.test(text)) return false;
+      // If starts with protocol
+      if (/^https?:\/\//i.test(text)) return true;
+      // If looks like domain with dot (e.g. g1.globo.com, wikipedia.org, nim-lang.org)
+      if (/^[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+(\/.*)?$/i.test(text)) return true;
+      return false;
+    }
+
+    function unwrapSearchURL(url) {
+      if (url.includes('duckduckgo.com/l/?uddg=')) {
+        const match = url.match(/uddg=([^&]+)/);
+        if (match && match[1]) {
+          return decodeURIComponent(match[1]);
+        }
       }
-      return raw;
+      if (url.includes('google.com/url?q=')) {
+        const match = url.match(/[?&]q=([^&]+)/);
+        if (match && match[1]) {
+          return decodeURIComponent(match[1]);
+        }
+      }
+      return url;
+    }
+
+    function processInputToURL(input) {
+      input = input.trim();
+      if (!input) return '';
+      if (isLikelyURL(input)) {
+        if (!/^https?:\/\//i.test(input)) {
+          return 'https://' + input;
+        }
+        return input;
+      } else {
+        // Automatically turns search terms into a fast, ad-free web search
+        return 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(input);
+      }
     }
 
     // --- Decompression for FloppyURL Hash Bootloader ---
@@ -683,9 +717,10 @@
     }
 
     function parseInlineLinks(text, baseUrl) {
-      // Replace [Label](URL) with <a href="...">Label</a>
+      // Replace [Label](URL) with <a href="...">Label</a> and unwrap search engine redirect links
       return text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function(match, label, url) {
-        return `<a href="${escapeHtml(url)}">${escapeHtml(label)}</a>`;
+        const finalUrl = unwrapSearchURL(url);
+        return `<a href="${escapeHtml(finalUrl)}">${escapeHtml(label)}</a>`;
       });
     }
 
@@ -731,8 +766,9 @@
     // --- Message Listener for Seamless Navigation ---
     window.addEventListener('message', function(event) {
       if (event.data && event.data.type === 'POCKET_NAV') {
-        const nextUrl = event.data.url;
+        let nextUrl = event.data.url;
         if (nextUrl) {
+          nextUrl = unwrapSearchURL(nextUrl);
           fetchMiniaturized(nextUrl, currentMode);
         }
       }
@@ -741,14 +777,25 @@
     // --- UI Event Handlers ---
     navForm.addEventListener('submit', function(e) {
       e.preventDefault();
-      const url = normalizeURL(urlInput.value);
+      const url = processInputToURL(urlInput.value);
       if (url) {
         fetchMiniaturized(url, currentMode);
       }
     });
 
     urlInput.addEventListener('input', function() {
-      clearBtn.style.display = urlInput.value ? 'block' : 'none';
+      const val = urlInput.value.trim();
+      clearBtn.style.display = val ? 'block' : 'none';
+      const btnText = document.getElementById('btnGoText');
+      if (btnText) {
+        if (!val) {
+          btnText.textContent = 'Pesquisar / Ir';
+        } else if (isLikelyURL(val)) {
+          btnText.textContent = 'Ir para Site';
+        } else {
+          btnText.textContent = 'Pesquisar Web';
+        }
+      }
     });
 
     clearBtn.addEventListener('click', function() {
