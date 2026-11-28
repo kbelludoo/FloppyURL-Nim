@@ -803,20 +803,28 @@
           if (!trimmed) continue;
           if (trimmed.startsWith('Title:') || trimmed.startsWith('URL Source:') || trimmed.startsWith('Markdown Content:') || trimmed.startsWith('Published Time:')) continue;
           if (trimmed.startsWith('[](') || trimmed.startsWith('MENU') || trimmed.startsWith('voltar') || trimmed === 'voltar') continue;
+          // Skip raw JSON/API blobs dumped by SPAs
+          if ((trimmed.startsWith('[{') && trimmed.endsWith('}]')) || (trimmed.startsWith('{"') && trimmed.endsWith('}'))) continue;
 
           // Headers
           if (trimmed.startsWith('### ')) {
-            bodyHtml += `<h3>${parseInline(trimmed.substring(4), baseUrl)}</h3>\n`;
+            const h = parseInline(trimmed.substring(4), baseUrl).trim();
+            if (h) bodyHtml += `<h3>${h}</h3>\n`;
           } else if (trimmed.startsWith('## ')) {
-            bodyHtml += `<h2>${parseInline(trimmed.substring(3), baseUrl)}</h2>\n`;
+            const h = parseInline(trimmed.substring(3), baseUrl).trim();
+            if (h) bodyHtml += `<h2>${h}</h2>\n`;
           } else if (trimmed.startsWith('# ')) {
-            bodyHtml += `<h1>${parseInline(trimmed.substring(2), baseUrl)}</h1>\n`;
+            const h = parseInline(trimmed.substring(2), baseUrl).trim();
+            if (h) bodyHtml += `<h1>${h}</h1>\n`;
           } else if (trimmed.startsWith('> ')) {
-            bodyHtml += `<blockquote>${parseInline(trimmed.substring(2), baseUrl)}</blockquote>\n`;
+            const q = parseInline(trimmed.substring(2), baseUrl).trim();
+            if (q) bodyHtml += `<blockquote>${q}</blockquote>\n`;
           } else if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
-            bodyHtml += `<li>${parseInline(trimmed.substring(2), baseUrl)}</li>\n`;
+            const li = parseInline(trimmed.substring(2), baseUrl).trim();
+            if (li) bodyHtml += `<li>${li}</li>\n`;
           } else {
-            bodyHtml += `<p>${parseInline(trimmed, baseUrl)}</p>\n`;
+            const p = parseInline(trimmed, baseUrl).trim();
+            if (p) bodyHtml += `<p>${p}</p>\n`;
           }
         }
       }
@@ -950,9 +958,10 @@
     function parseInline(text, baseUrl) {
       // Strip empty links: [](url)
       text = text.replace(/\[\s*\]\([^)]*\)/g, '');
-      // Strip standalone image labels: [![Image...](...)...]
-      text = text.replace(/\[!\[Image[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '');
-      text = text.replace(/\[Image\s*\d+\]:?/gi, '');
+      // Strip linked markdown images: [![alt](imgUrl)](linkUrl) and standalone ![alt](imgUrl)
+      text = text.replace(/\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)/g, '');
+      text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, '');
+      text = text.replace(/\[Image\s*\d+[^\]]*\]:?/gi, '');
       // Bold: **text**
       text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
       // Italic: *text*
