@@ -1,4 +1,5 @@
 nimcache/
 *.exe
 *.o
+floppy-server-nim
 rounds/*/critic_bundle/
