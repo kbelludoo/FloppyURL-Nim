@@ -1,4 +1,4 @@
-import std/unittest
+import std/[unittest, os, strutils]
 import ../src/mini_ia
 
 suite "mini IA FloppyURL":
@@ -30,3 +30,23 @@ suite "mini IA FloppyURL":
     ia.aprender(m, saida = 1, funcionou = false)
     ia.aprender(m, saida = 1, funcionou = false)
     check ia.ajustar(m).timeoutSocksMs != antes
+  test "log persistente: aprender grava e carregar retoma":
+    let log = getTempDir() / "mini_ia_log_test_FloppyURL-Nim.log"
+    removeFile(log)
+    var ia = carregarMiniIaFloppy(log)  # ausente = iniciais, sem crash
+    check ia.pesos == novaMiniIaFloppy().pesos
+    let m = MedidasFloppy(tamanhoPaginaBytes: 500_000, latenciaMs: 3_000, errosRecentes: 5)
+    ia.aprender(m, saida = 1, funcionou = false)
+    ia.aprender(m, saida = 1, funcionou = false)
+    let conteudo = readFile(log)
+    check conteudo.contains("ts=")
+    check conteudo.contains("entradas=")
+    check conteudo.contains("ajuste=1")
+    check conteudo.contains("resultado=ruim")
+    check conteudo.contains("pesos=")
+    let retomada = carregarMiniIaFloppy(log)
+    check retomada.pesos == ia.pesos
+    check retomada.ajustar(m).timeoutSocksMs == ia.ajustar(m).timeoutSocksMs
+    writeFile(log, conteudo & "linha corrompida pesos=zz\n")
+    check carregarMiniIaFloppy(log).pesos == ia.pesos
+    removeFile(log)

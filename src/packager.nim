@@ -65,7 +65,7 @@ proc packHTML*(rawHTML, targetURL: string): PackResponse =
   let injected = injectPocketWebScript(rawHTML, targetURL)
   # Mini IA especialista do FloppyURL: nivel 0 (pagina pequena)
   # pula a minificacao; nivel >= 1 mantem o comportamento atual.
-  let ajuste = novaMiniIaFloppy().ajustar(
+  let ajuste = carregarMiniIaFloppy().ajustar(
     MedidasFloppy(tamanhoPaginaBytes: origBytes))
   let minified = if ajuste.nivelMiniaturizacao == 0: injected
                  else: minifyHTML(injected)

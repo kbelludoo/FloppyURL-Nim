@@ -4,6 +4,8 @@
 ## limite com numero. Pesos ternarios -1/0/+1 (1,58 bit, estilo
 ## BitNet), empacotados 5 por byte; inferencia e soma/subtracao.
 import std/math
+when not defined(js):
+  import std/[os, strutils, times]
 
 const Entradas = 5
 const Saidas = 2
@@ -20,6 +22,7 @@ type
     timeoutSocksMs*: int        ## 2000..10000 (clamp)
   MiniIaFloppy* = object
     pesos*: array[Saidas, array[Entradas, int]]
+    logPath*: string  ## "" = sem log; carregar* usa mini_ia.log
 
 proc novaMiniIaFloppy*(): MiniIaFloppy =
   ## Linha 0 = nivel, linha 1 = timeout.
@@ -51,6 +54,8 @@ proc ajustar*(ia: MiniIaFloppy, m: MedidasFloppy): AjusteFloppy =
     clamp(5_000 + int(round((pontuar(ia, 1, x) + 0.5) * 1_500.0)),
           2_000, 10_000)
 
+proc registrarLog*(ia: MiniIaFloppy, m: MedidasFloppy, saida: int, funcionou: bool)
+
 proc aprender*(ia: var MiniIaFloppy, m: MedidasFloppy, saida: int,
                funcionou: bool) =
   ## Resultado do uso move peso ternario um passo, sempre -1..+1.
@@ -60,6 +65,7 @@ proc aprender*(ia: var MiniIaFloppy, m: MedidasFloppy, saida: int,
   for i in 0 ..< Entradas:
     if x[i] >= 0.5:
       ia.pesos[saida][i] = clamp(ia.pesos[saida][i] + passo, -1, 1)
+  ia.registrarLog(m, saida, funcionou)
 
 proc empacotarTernario*(pesos: openArray[int]): seq[byte] =
   var i = 0
@@ -87,3 +93,71 @@ proc pesosEmpacotados*(ia: MiniIaFloppy): seq[byte] =
   for s in 0 ..< Saidas:
     for i in 0 ..< Entradas: todos.add(ia.pesos[s][i])
   empacotarTernario(todos)
+
+## --- Log persistente ---
+## Ao aprender, anexa uma linha legivel em mini_ia.log (caminho
+## em logPath) para IA ou programador ler depois; ao carregar,
+## retoma os pesos da ultima linha valida, entao reiniciar nao
+## perde o que ela coletou. Formato da linha:
+## ts=<epoch> entradas=<csv normalizado> ajuste=<saida>
+## resultado=bom|ruim pesos=<hex ternario empacotado>
+## Sem segredo: so medidas normalizadas do proprio programa.
+const LogPadrao* = "mini_ia.log"
+
+when defined(js):
+  proc registrarLog*(ia: MiniIaFloppy, m: MedidasFloppy, saida: int,
+                     funcionou: bool) = discard
+  proc carregarMiniIaFloppy*(logPath = LogPadrao): MiniIaFloppy =
+    novaMiniIaFloppy()
+else:
+  proc pesosHex(ia: MiniIaFloppy): string =
+    for b in ia.pesosEmpacotados():
+      result.add(toHex(int(b), 2).toLowerAscii())
+
+  proc registrarLog*(ia: MiniIaFloppy, m: MedidasFloppy, saida: int,
+                     funcionou: bool) =
+    if ia.logPath.len == 0: return
+    var csv: seq[string]
+    for v in normalizar(m):
+      csv.add(formatFloat(v, ffDecimal, 3))
+    let linha = "ts=" & $int(epochTime()) &
+      " entradas=" & csv.join(",") &
+      " ajuste=" & $saida &
+      " resultado=" & (if funcionou: "bom" else: "ruim") &
+      " pesos=" & ia.pesosHex() & "\n"
+    try:
+      let f = open(ia.logPath, fmAppend)
+      f.write(linha)
+      f.close()
+    except CatchableError:
+      discard  # log nunca derruba o programa
+
+  proc carregarMiniIaFloppy*(logPath = LogPadrao): MiniIaFloppy =
+    ## Ausente ou corrompido = pesos iniciais, sem crash.
+    result = novaMiniIaFloppy()
+    result.logPath = logPath
+    if not fileExists(logPath): return
+    try:
+      for linha in lines(logPath):
+        let i = linha.rfind(" pesos=")
+        if i < 0: continue
+        let hex = linha[i + 7 .. ^1].strip()
+        if hex.len != ((Saidas * Entradas + 4) div 5) * 2: continue
+        var bytes: seq[byte]
+        var ok = true
+        for j in countup(0, hex.len - 2, 2):
+          try:
+            bytes.add(byte(parseHexInt(hex[j .. j + 1])))
+          except ValueError:
+            ok = false
+            break
+        if not ok: continue
+        let pesos = desempacotarTernario(bytes, Saidas * Entradas)
+        if pesos.len != Saidas * Entradas: continue
+        var k = 0
+        for s in 0 ..< Saidas:
+          for e in 0 ..< Entradas:
+            result.pesos[s][e] = pesos[k]
+            inc k
+    except CatchableError:
+      discard
