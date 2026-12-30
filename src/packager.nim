@@ -65,8 +65,9 @@ proc packHTML*(rawHTML, targetURL: string): PackResponse =
   let injected = injectPocketWebScript(rawHTML, targetURL)
   # Mini IA especialista do FloppyURL: nivel 0 (pagina pequena)
   # pula a minificacao; nivel >= 1 mantem o comportamento atual.
-  let ajuste = carregarMiniIaFloppy().ajustar(
-    MedidasFloppy(tamanhoPaginaBytes: origBytes))
+  var ia = carregarMiniIaFloppy()
+  let medidas = MedidasFloppy(tamanhoPaginaBytes: origBytes)
+  let ajuste = ia.ajustar(medidas)
   let minified = if ajuste.nivelMiniaturizacao == 0: injected
                  else: minifyHTML(injected)
 
@@ -84,6 +85,17 @@ proc packHTML*(rawHTML, targetURL: string): PackResponse =
     float64(origBytes - compBytes) / float64(origBytes) * 100.0
   else:
     0.0
+
+  # Aprendizado ligado no loop: o sinal real e quanto a
+  # miniaturizacao encolheu a pagina neste pack (o deflate aqui
+  # e stored, entao reduction_pct nao mede o nivel). Grava no
+  # mini_ia.log sem nunca derrubar o pack se o log falhar.
+  let reducaoMini = if injected.len > 0:
+      float64(injected.len - minified.len) / float64(injected.len) * 100.0
+    else: 0.0
+  var medidasResultado = medidas
+  medidasResultado.reducaoAnteriorPct = reducaoMini
+  ia.aprender(medidasResultado, saida = 0, funcionou = reducaoMini > 0.0)
 
   let bootURL = "https://kbelludoo.github.io/FloppyURL/#v2;" & algo & ";[1/1];" & chunkSHA & ";" & chunkSHA & ";" & encoded
 
