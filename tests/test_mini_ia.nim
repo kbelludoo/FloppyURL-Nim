@@ -1,5 +1,6 @@
 import std/[unittest, os, strutils]
 import ../src/mini_ia
+import ../src/packager
 
 suite "mini IA FloppyURL":
   test "empacotamento ternario sem erro":
@@ -50,3 +51,20 @@ suite "mini IA FloppyURL":
     writeFile(log, conteudo & "linha corrompida pesos=zz\n")
     check carregarMiniIaFloppy(log).pesos == ia.pesos
     removeFile(log)
+  test "loop ligado: packHTML grava log e retomada le":
+    let dir = getTempDir() / "mini_ia_loop_floppy"
+    createDir(dir)
+    removeFile(dir / "mini_ia.log")
+    let cwd = getCurrentDir()
+    setCurrentDir(dir)
+    var html = "<html><body>"
+    for i in 0 ..< 20000: html.add("<!-- comentario longo para remover -->   <p>   texto   repetido   </p>   ")
+    html.add("</body></html>")
+    let res = packHTML(html, "https://example.com/")
+    setCurrentDir(cwd)
+    check res.status == "success"
+    let conteudo = readFile(dir / "mini_ia.log")
+    check conteudo.contains("ajuste=0")
+    check conteudo.contains("resultado=bom")
+    check carregarMiniIaFloppy(dir / "mini_ia.log").pesos.len == 2
+    removeFile(dir / "mini_ia.log")

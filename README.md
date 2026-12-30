@@ -167,6 +167,6 @@ MIT License.
 
 `src/mini_ia.nim` é uma mini IA que entende somente do FloppyURL: não conversa e não decide pelo dono. A partir de tamanho da página, redução anterior, latência, erros recentes e banda, ela ajusta o nível de miniaturização (limite 0–3) e o timeout do SOCKS5 (limite 2.000–10.000 ms). Pesos ternários -1/0/+1 empacotados 5 por byte; sem dados, mantém o padrão atual (nível 1, timeout 5.000 ms). O `packHTML` expõe `nivel_mini_ia` e `timeout_socks_ms` no JSON.
 
-Log persistente: ao aprender, a mini IA anexa uma linha legível em `mini_ia.log` (`ts=<epoch> entradas=<csv normalizado> ajuste=<saída> resultado=bom|ruim pesos=<hex ternário>`), para IA ou programador ler depois; ao abrir, ela relê o log e retoma os pesos da última linha válida, sem perder o que coletou ao reiniciar. Para zerar o aprendizado, apague o `mini_ia.log` (ausente ou corrompido = pesos iniciais, sem erro).
+Log persistente: ao aprender, a mini IA anexa uma linha legível em `mini_ia.log` (`ts=<epoch> entradas=<csv normalizado> ajuste=<saída> resultado=bom|ruim pesos=<hex ternário>`), para IA ou programador ler depois; ao abrir, ela relê o log e retoma os pesos da última linha válida, sem perder o que coletou ao reiniciar. Para zerar o aprendizado, apague o `mini_ia.log` (ausente ou corrompido = pesos iniciais, sem erro). Aprendizado ligado no loop: cada `packHTML` registra no log se a miniaturização encolheu a página, com essa redução medida como entrada.
 
 
