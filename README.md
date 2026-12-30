@@ -162,3 +162,7 @@ Assertions validated:
 
 ## 📄 License
 MIT License.
+
+## Mini IA especialista (1,58 bit)
+
+`src/mini_ia.nim` é uma mini IA que entende somente do FloppyURL: não conversa e não decide pelo dono. A partir de tamanho da página, redução anterior, latência, erros recentes e banda, ela ajusta o nível de miniaturização (limite 0–3) e o timeout do SOCKS5 (limite 2.000–10.000 ms). Pesos ternários -1/0/+1 empacotados 5 por byte; sem dados, mantém o padrão atual (nível 1, timeout 5.000 ms). O `packHTML` expõe `nivel_mini_ia` e `timeout_socks_ms` no JSON.

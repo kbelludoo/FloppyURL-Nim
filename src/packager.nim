@@ -4,6 +4,7 @@
 import std/[strutils, base64, json]
 import sha256
 import deflate
+import mini_ia
 
 type
   PackResponse* = object
@@ -17,6 +18,8 @@ type
     reduction_pct*: float64
     sha256*: string
     boot_url*: string
+    nivel_mini_ia*: int
+    timeout_socks_ms*: int
 
 ## Injects base href and parent navigation listener into HTML.
 proc injectPocketWebScript*(rawHTML, targetURL: string): string =
@@ -60,7 +63,12 @@ proc minifyHTML*(input: string): string =
 proc packHTML*(rawHTML, targetURL: string): PackResponse =
   let origBytes = rawHTML.len
   let injected = injectPocketWebScript(rawHTML, targetURL)
-  let minified = minifyHTML(injected)
+  # Mini IA especialista do FloppyURL: nivel 0 (pagina pequena)
+  # pula a minificacao; nivel >= 1 mantem o comportamento atual.
+  let ajuste = novaMiniIaFloppy().ajustar(
+    MedidasFloppy(tamanhoPaginaBytes: origBytes))
+  let minified = if ajuste.nivelMiniaturizacao == 0: injected
+                 else: minifyHTML(injected)
 
   let comp = compressDeflate(minified)
   let compBytes = comp.len
@@ -89,7 +97,9 @@ proc packHTML*(rawHTML, targetURL: string): PackResponse =
     encoded_chars: encoded.len,
     reduction_pct: reduction,
     sha256: chunkSHA,
-    boot_url: bootURL
+    boot_url: bootURL,
+    nivel_mini_ia: ajuste.nivelMiniaturizacao,
+    timeout_socks_ms: ajuste.timeoutSocksMs
   )
 
 proc toJson*(res: PackResponse): JsonNode =
@@ -103,5 +113,7 @@ proc toJson*(res: PackResponse): JsonNode =
     "encoded_chars": res.encoded_chars,
     "reduction_pct": res.reduction_pct,
     "sha256": res.sha256,
-    "boot_url": res.boot_url
+    "boot_url": res.boot_url,
+    "nivel_mini_ia": res.nivel_mini_ia,
+    "timeout_socks_ms": res.timeout_socks_ms
   }
