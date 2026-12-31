@@ -16,10 +16,11 @@
 ## - Limite simples: concorrencia do /mini e teto por minuto (429).
 ## - /health com uptime_seconds de verdade (relogio monotonico).
 
-import std/[asynchttpserver, asyncdispatch, json, strutils, times, os, uri,
-            httpclient, net, nativesockets, monotimes]
+import std/[asynchttpserver, asyncdispatch, asyncnet, json, strutils, times,
+            os, uri, httpclient, net, nativesockets, monotimes]
 import packager
 import buscador
+import pockettube
 import router
 
 const
@@ -49,6 +50,7 @@ type
     isRunning*: bool
     startedAt*: MonoTime
     activeMini*: int
+    activeAudio*: int
     miniWindowStart*: int64
     miniWindowCount*: int
 
@@ -495,6 +497,86 @@ proc miniLimitOk(server: FloppyServer): bool =
   server.activeMini < MaxMiniConcurrent and
     server.miniWindowCount < MaxMiniPerMinute
 
+proc queryParam(req: Request, name: string): string =
+  for (k, v) in decodeQuery(req.url.query):
+    if k == name: return v
+  ""
+
+proc handleTubeAudio(server: FloppyServer, req: Request,
+                     reqId: string) {.async.} =
+  ## Fluxo so de audio com Range/seek: repassa a faixa pedida ao
+  ## googlevideo e entrega em pedacos, sem gravar nada. URL expirada
+  ## (403) renova uma vez pelo extrator e tenta de novo.
+  let id = req.queryParam("id")
+  let quality = if req.queryParam("q") == "alta": "alta" else: "eco"
+  if not validVideoId(id):
+    await server.sendJsonResponse(req, Http400,
+      %*{"error": "id de video invalido"}, reqId)
+    return
+  if server.activeAudio >= TubeMaxAudioConcurrent:
+    await server.sendJsonResponse(req, Http429,
+      %*{"error": "muitos audios tocando agora"}, reqId)
+    return
+  let rangeHeader = if req.headers.hasKey("Range"):
+                      $req.headers["Range"] else: ""
+  if rangeHeader.len > 0 and not validRangeHeader(rangeHeader):
+    await server.sendJsonResponse(req, Http416,
+      %*{"error": "faixa invalida"}, reqId)
+    return
+  server.activeAudio += 1
+  try:
+    for attempt in 0 .. 1:
+      let (okVideo, video, why) = await tubeVideo(id, quality,
+                                                  forceRefresh = attempt > 0)
+      if not okVideo:
+        await server.sendJsonResponse(req, Http502,
+          %*{"error": why}, reqId)
+        return
+      var client = newAsyncHttpClient(maxRedirects = 3)
+      client.headers = newHttpHeaders([("User-Agent", "Mozilla/5.0")])
+      if rangeHeader.len > 0:
+        client.headers["Range"] = rangeHeader
+      try:
+        let resp = await client.get(video.streamUrl)
+        if resp.code == Http403 and attempt == 0:
+          continue # link do fluxo expirou: renova e tenta uma vez
+        if resp.code notin [Http200, Http206]:
+          await server.sendJsonResponse(req, Http502,
+            %*{"error": "o fluxo de audio recusou (" & $resp.code & ")"},
+            reqId)
+          return
+        let ctype = if video.ext == "m4a": "audio/mp4" else: "audio/webm"
+        var head = "HTTP/1.1 " & $resp.code & "\r\n" &
+          "Content-Type: " & ctype & "\r\n" &
+          "Accept-Ranges: bytes\r\n" &
+          "X-Content-Type-Options: nosniff\r\n" &
+          "Server: " & ServerHeader & "\r\n" &
+          "X-Request-ID: " & reqId & "\r\n"
+        if resp.headers.hasKey("Content-Length"):
+          head.add("Content-Length: " & $resp.headers["Content-Length"] & "\r\n")
+        if resp.headers.hasKey("Content-Range"):
+          head.add("Content-Range: " & $resp.headers["Content-Range"] & "\r\n")
+        head.add("\r\n")
+        await req.client.send(head)
+        var sent = 0
+        while true:
+          let (hasData, chunk) = await resp.bodyStream.read()
+          if not hasData: break
+          await req.client.send(chunk)
+          sent += chunk.len
+        logJson("INFO", "PocketTube audio",
+                [("bytes", $sent), ("request_id", reqId)])
+        return
+      finally:
+        client.close()
+  except CatchableError as e:
+    logJson("ERROR", "PocketTube audio failed",
+            [("error", e.msg), ("request_id", reqId)])
+  finally:
+    server.activeAudio -= 1
+    try: req.client.close()
+    except CatchableError: discard
+
 proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
   let path = req.url.path
   reqCounter += 1
@@ -569,6 +651,74 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
         %*{"error": "falha na busca"}, reqId)
     finally:
       server.activeMini -= 1
+    return
+
+  # PocketTube: YouTube so por fotos + audio, dentro do Floppy.
+  if path == "/tube" or path == "/tube/":
+    await server.sendTextResponse(req, Http200, PocketTubeHtml,
+                                  "text/html; charset=utf-8", reqId)
+    return
+  if path == "/tube/search" or path == "/tube/video" or path == "/tube/next":
+    if not server.miniLimitOk():
+      await server.sendJsonResponse(req, Http429,
+        %*{"error": "muitas buscas agora, tente em instantes"}, reqId)
+      return
+    server.activeMini += 1
+    server.miniWindowCount += 1
+    try:
+      if path == "/tube/search":
+        let q = req.queryParam("q")
+        if q.strip().len == 0 or q.len > 300:
+          await server.sendJsonResponse(req, Http400,
+            %*{"error": "parâmetro 'q' obrigatório e curto"}, reqId)
+          return
+        let (ok, items, why) = await tubeSearch(q)
+        if not ok:
+          await server.sendJsonResponse(req, Http502,
+            %*{"error": why}, reqId)
+          return
+        logJson("INFO", "PocketTube search",
+                [("results", $items.len), ("request_id", reqId)])
+        await server.sendJsonResponse(req, Http200,
+          %*{"items": itemsToJson(items)}, reqId)
+        return
+      if path == "/tube/video":
+        let id = req.queryParam("id")
+        if not validVideoId(id):
+          await server.sendJsonResponse(req, Http400,
+            %*{"error": "id de video invalido"}, reqId)
+          return
+        let quality = if req.queryParam("q") == "alta": "alta" else: "eco"
+        let (ok, video, why) = await tubeVideo(id, quality)
+        if not ok:
+          await server.sendJsonResponse(req, Http502,
+            %*{"error": why}, reqId)
+          return
+        await server.sendJsonResponse(req, Http200, %*{
+          "id": video.id, "title": video.title, "channel": video.channel,
+          "duration": video.duration, "description": video.description,
+          "abr": video.abr, "ext": video.ext}, reqId)
+        return
+      # /tube/next
+      let id = req.queryParam("id")
+      if not validVideoId(id):
+        await server.sendJsonResponse(req, Http400,
+          %*{"error": "id de video invalido"}, reqId)
+        return
+      let (ok, items, why) = await tubeNext(
+        req.queryParam("t")[0 ..< min(req.queryParam("t").len, 200)],
+        req.queryParam("c")[0 ..< min(req.queryParam("c").len, 100)], id)
+      if not ok:
+        await server.sendJsonResponse(req, Http502,
+          %*{"error": why}, reqId)
+        return
+      await server.sendJsonResponse(req, Http200,
+        %*{"items": itemsToJson(items)}, reqId)
+      return
+    finally:
+      server.activeMini -= 1
+  if path == "/tube/audio":
+    await server.handleTubeAudio(req, reqId)
     return
 
   # Pure Nim Web Miniaturizer Proxy: /mini?url=...

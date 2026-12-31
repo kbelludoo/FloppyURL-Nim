@@ -193,7 +193,8 @@ continua navegando leve, sempre pelo Floppy.</p>
 </div>
 <iframe id="frame" sandbox="allow-scripts" title="Página miniaturizada"></iframe>
 </section>
-<footer>Busca pelo Bing através do seu Floppy; página lida sem script, anúncio
+<footer><a href="/tube">▶ PocketTube: YouTube só por fotos + áudio</a><br>
+Busca pelo Bing através do seu Floppy; página lida sem script, anúncio
 nem imagem pesada. Site com login ou que só monta com JavaScript pesado pode
 não abrir aqui. Quem tem o endereço deste Floppy consegue usar a busca.</footer>
 </main>
