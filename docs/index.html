@@ -62,6 +62,38 @@ Se acontecer, a página avisa e é só colar o conteúdo.</p>
 <details><summary>Ver o conteúdo bruto</summary><pre id="leitura-bruto"></pre></details>
 </section>
 
+
+<section class="cartao" id="buscar-navegar">
+<h2>Buscar e navegar com economia</h2>
+<p>O buscador PocketWeb mora no seu Floppy: você busca dentro dele, os
+resultados já vêm miniaturizados, clica e navega normal sempre com
+economia. Esta página pública não guarda endereço de ninguém: cole o
+endereço do <strong>seu</strong> Floppy uma vez e ele fica salvo só neste
+navegador.</p>
+<label for="floppy-endereco">Endereço do seu Floppy</label>
+<input id="floppy-endereco" type="url" inputmode="url" placeholder="https://seu-floppy.exemplo">
+<label for="floppy-busca">O que você quer buscar ou visitar</label>
+<input id="floppy-busca" type="search" placeholder="Ex.: notícias hoje, g1.globo.com">
+<button id="floppy-ir" type="button">Abrir buscador no meu Floppy</button>
+<p class="nota" id="floppy-nota">Sem endereço salvo, o botão só salva e avisa.
+Nada é enviado para esta página nem para o GitHub.</p>
+</section>
+<script>
+(function(){
+  var end=document.getElementById('floppy-endereco'),
+      busca=document.getElementById('floppy-busca'),
+      nota=document.getElementById('floppy-nota');
+  try{ end.value=localStorage.getItem('floppy_endereco')||''; }catch(e){}
+  document.getElementById('floppy-ir').onclick=function(){
+    var base=end.value.trim().replace(/\/+$/,'');
+    if(!/^https?:\/\//i.test(base)){ nota.textContent='Cole o endereço completo do seu Floppy, começando com https://'; return; }
+    try{ localStorage.setItem('floppy_endereco',base); }catch(e){}
+    var q=busca.value.trim();
+    location.href=base+'/'+(q?('?q='+encodeURIComponent(q)):'');
+  };
+})();
+</script>
+
 <section class="cartao">
 <h2>Calculadora de miniaturização</h2>
 <p class="nota">A ferramenta anterior continua aqui: quanto economiza tirar

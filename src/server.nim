@@ -1,33 +1,64 @@
-## FloppyURL Core HTTP Server in pure Nim 2.2+
+## FloppyURL Core HTTP Server in pure Nim 2.4.4
 ## Implements P0 (strict validation, 413 limits, semantic codes, graceful shutdown),
 ## P1 (security headers, low latency), and P2 (healthchecks, structured logs).
+##
+## Hardening (2026-12-30, sem mudar o uso publico legitimo):
+## - /mini,/proxy,/search: so http/https publico (SSRF bloqueado: localhost,
+##   IP privado/reservado/link-local/metadata, host interno/sem ponto,
+##   credencial na URL, porta fora da lista), DNS conferido antes de buscar,
+##   redirect seguido a mao (max 5) revalidando cada salto, timeout total e
+##   teto de bytes da resposta, HTML refletido escapado, log sem query/segredo.
+## - Arquivo estatico confinado dentro do webDir (sem ../, sem dotfile,
+##   so extensoes web, teto de tamanho, symlink nao escapa).
+## - CORS desligado por padrao; so a origem exata configurada, se houver.
+## - Escuta padrao 127.0.0.1 (tunel local continua funcionando); -bind: muda.
+## - /v1/simulate-error desligado por padrao (so com ligacao explicita).
+## - Limite simples: concorrencia do /mini e teto por minuto (429).
+## - /health com uptime_seconds de verdade (relogio monotonico).
 
-import std/[asynchttpserver, asyncdispatch, json, strutils, times, os, uri, httpclient]
+import std/[asynchttpserver, asyncdispatch, json, strutils, times, os, uri,
+            httpclient, net, nativesockets, monotimes]
 import packager
+import buscador
 import router
 
 const
   MaxBodyBytes* = 1024 * 1024 # 1 MB maximum payload limit (P0.3)
-  ServerHeader* = "FloppyURL-Nim/2.2"
+  MaxMiniBytes* = 2 * 1024 * 1024 # teto da pagina buscada pelo /mini
+  MiniTimeoutMs* = 10_000 # timeout total da busca do /mini
+  MaxMiniRedirects* = 5
+  MaxMiniConcurrent* = 4
+  MaxMiniPerMinute* = 60
+  MaxStaticBytes* = 10 * 1024 * 1024
+  MaxUrlLen* = 2048
+  ServerHeader* = "FloppyURL-Nim/2.4.4"
 
 type
   ServerConfig* = object
     port*: int
     webDir*: string
     enableRouter*: bool
+    bindAddr*: string        # "" = 127.0.0.1
+    corsOrigin*: string      # "" = sem CORS; senao origem exata permitida
+    enableSimulateError*: bool
 
   FloppyServer* = ref object
     config*: ServerConfig
     httpServer*: AsyncHttpServer
     router*: Router
     isRunning*: bool
+    startedAt*: MonoTime
+    activeMini*: int
+    miniWindowStart*: int64
+    miniWindowCount*: int
 
 proc newFloppyServer*(config: ServerConfig): FloppyServer =
   FloppyServer(
     config: config,
     httpServer: newAsyncHttpServer(maxBody = MaxBodyBytes),
     router: newRouter(),
-    isRunning: false
+    isRunning: false,
+    startedAt: getMonoTime()
   )
 
 proc logJson(level, msg: string, fields: openArray[(string, string)] = []) =
@@ -40,33 +71,306 @@ proc logJson(level, msg: string, fields: openArray[(string, string)] = []) =
     obj[k] = %v
   echo $obj
 
-proc sendJsonResponse*(req: Request, code: HttpCode, data: JsonNode, reqId: string = "") {.async.} =
+proc escapeHtml*(s: string): string =
+  ## Escapa texto refletido em HTML/atributo.
+  result = newStringOfCap(s.len)
+  for c in s:
+    case c
+    of '&': result.add("&amp;")
+    of '<': result.add("&lt;")
+    of '>': result.add("&gt;")
+    of '"': result.add("&quot;")
+    of '\'': result.add("&#39;")
+    else: result.add(c)
+
+proc sanitizeRequestId*(raw: string): string =
+  ## X-Request-ID do cliente so entra se for curto e seguro (log/header).
+  if raw.len == 0 or raw.len > 64:
+    return ""
+  for c in raw:
+    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '.', '_', '-'}:
+      return ""
+  raw
+
+# ---------------------------------------------------------------- SSRF guard
+
+proc isPublicIpv4*(a, b, c, d: int): bool =
+  ## false para privado, reservado, loopback, link-local, metadata, etc.
+  if a == 0: return false                 # 0.0.0.0/8 "this host"
+  if a == 10: return false                # privado
+  if a == 100 and b in 64..127: return false # CGNAT 100.64/10
+  if a == 127: return false               # loopback
+  if a == 169 and b == 254: return false  # link-local (incl. 169.254.169.254)
+  if a == 172 and b in 16..31: return false  # privado
+  if a == 192 and b == 0 and c == 0: return false   # 192.0.0.0/24
+  if a == 192 and b == 0 and c == 2: return false   # TEST-NET-1
+  if a == 192 and b == 88 and c == 99: return false # 6to4 relay (reservado)
+  if a == 192 and b == 168: return false  # privado
+  if a == 198 and b in 18..19: return false  # benchmarking 198.18/15
+  if a == 198 and b == 51 and c == 100: return false # TEST-NET-2
+  if a == 203 and b == 0 and c == 113: return false  # TEST-NET-3
+  if a >= 224: return false               # multicast + reservado + broadcast
+  true
+
+proc isPublicIp*(ip: IpAddress): bool =
+  case ip.family
+  of IpAddressFamily.IPv4:
+    let a = ip.address_v4
+    isPublicIpv4(int(a[0]), int(a[1]), int(a[2]), int(a[3]))
+  of IpAddressFamily.IPv6:
+    let a = ip.address_v6
+    # IPv4-mapeado ::ffff:x.x.x.x julga pelo IPv4 embutido
+    var mapped = true
+    for i in 0..9:
+      if a[i] != 0: mapped = false
+    if mapped and a[10] == 0xff and a[11] == 0xff:
+      return isPublicIpv4(int(a[12]), int(a[13]), int(a[14]), int(a[15]))
+    if a == [0'u8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]: return false # ::
+    if a == [0'u8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]: return false # ::1
+    if a[0] == 0xff: return false                    # multicast ff00::/8
+    if (a[0] and 0xfe) == 0xfc: return false         # unique-local fc00::/7
+    if a[0] == 0xfe and (a[1] and 0xc0) == 0x80: return false # link-local fe80::/10
+    if a[0] == 0x20 and a[1] == 0x01 and a[2] == 0x0d and a[3] == 0xb8:
+      return false                                   # documentacao 2001:db8::/32
+    if a[0] == 0x01 and a[1] == 0x00: return false   # discard 100::/64 (aprox. /16)
+    true
+
+proc parseStrictIpv4(host: string): (bool, array[4, int]) =
+  ## So "a.b.c.d" decimal canonico; forma estranha (127.1, 0x7f.1, 2130706433)
+  ## nao passa como IP e cai na recusa de host numerico.
+  let parts = host.split('.')
+  if parts.len != 4:
+    return (false, [0, 0, 0, 0])
+  var nums: array[4, int]
+  for i, p in parts:
+    if p.len == 0 or p.len > 3:
+      return (false, nums)
+    if p.len > 1 and p[0] == '0':
+      return (false, nums) # zero a esquerda = octal ambiguo
+    for ch in p:
+      if ch notin {'0'..'9'}:
+        return (false, nums)
+    nums[i] = parseInt(p)
+    if nums[i] > 255:
+      return (false, nums)
+  (true, nums)
+
+proc validatePublicUrlSyntax*(url: string): (bool, string) =
+  ## (ok, motivo). Nao faz DNS; ver checkResolvedHostPublic.
+  if url.len == 0 or url.len > MaxUrlLen:
+    return (false, "url vazia ou longa demais")
+  for ch in url:
+    if ch <= ' ' or ch == '\x7f':
+      return (false, "url com espaco ou controle")
+  var u: Uri
+  try:
+    u = parseUri(url)
+  except CatchableError:
+    return (false, "url invalida")
+  let scheme = u.scheme.toLowerAscii()
+  if scheme != "http" and scheme != "https":
+    return (false, "esquema nao permitido")
+  if u.username.len > 0 or u.password.len > 0:
+    return (false, "credencial na url nao permitida")
+  var host = u.hostname.toLowerAscii()
+  if host.endsWith("."):
+    host = host[0 .. ^2]
+  if host.len == 0:
+    return (false, "host vazio")
+  if u.port.len > 0:
+    var portNum: int
+    try:
+      portNum = parseInt(u.port)
+    except CatchableError:
+      return (false, "porta invalida")
+    if portNum notin [80, 443, 8080, 8443]:
+      return (false, "porta nao permitida")
+  # IPv6 literal
+  if ':' in host or u.isIpv6:
+    try:
+      let ip = parseIpAddress(host)
+      if not isPublicIp(ip):
+        return (false, "ip nao publico")
+      return (true, "")
+    except CatchableError:
+      return (false, "ip invalido")
+  # Host so de digitos/pontos tem que ser IPv4 canonico publico
+  var numericHost = true
+  for ch in host:
+    if ch notin {'0'..'9', '.'}:
+      numericHost = false
+      break
+  if numericHost:
+    let (ok, nums) = parseStrictIpv4(host)
+    if not ok:
+      return (false, "ip em formato nao canonico")
+    if not isPublicIpv4(nums[0], nums[1], nums[2], nums[3]):
+      return (false, "ip nao publico")
+    return (true, "")
+  # IP disfarcado (0x7f.0.0.1, 0177.1...): rotulos todos numericos/hex
+  var ipLike = true
+  for label in host.split('.'):
+    let l = if label.startsWith("0x"): label[2..^1] else: label
+    if l.len == 0:
+      ipLike = false
+      break
+    for ch in l:
+      if ch notin {'0'..'9', 'a'..'f'}:
+        ipLike = false
+        break
+    if not label.startsWith("0x"):
+      for ch in label:
+        if ch notin {'0'..'9'}:
+          ipLike = false
+  if ipLike:
+    return (false, "ip em formato nao canonico")
+  # Nome: precisa de ponto e nao pode ser interno
+  if '.' notin host:
+    return (false, "host sem dominio")
+  if host == "localhost" or host.endsWith(".localhost") or
+     host.endsWith(".local") or host.endsWith(".internal") or
+     host.endsWith(".lan") or host.endsWith(".home") or
+     host.endsWith(".corp") or host.endsWith(".intranet") or
+     host == "metadata.google.internal":
+    return (false, "host interno")
+  for label in host.split('.'):
+    if label.len == 0 or label.len > 63 or label.startsWith("-") or label.endsWith("-"):
+      return (false, "host invalido")
+    for ch in label:
+      if ch notin {'a'..'z', '0'..'9', '-'}:
+        return (false, "host invalido")
+  (true, "")
+
+proc checkResolvedHostPublic*(url: string): (bool, string) =
+  ## Resolve o host e exige TODOS os enderecos publicos. IP literal ja foi
+  ## julgado na sintaxe. Resta a janela classica de DNS rebinding entre esta
+  ## conferencia e a conexao do httpclient (declarado no relatorio).
+  let u = parseUri(url)
+  var host = u.hostname.toLowerAscii()
+  if host.endsWith("."):
+    host = host[0 .. ^2]
+  if isIpAddress(host):
+    return (true, "")
+  var info: ptr AddrInfo
+  try:
+    info = getAddrInfo(host, Port(0), AF_UNSPEC)
+  except CatchableError:
+    return (false, "dns nao resolveu")
+  defer: freeAddrInfo(info)
+  var cur = info
+  var seen = 0
+  while cur != nil:
+    try:
+      let ipStr = getAddrString(cur.ai_addr)
+      let ip = parseIpAddress(ipStr)
+      seen += 1
+      if not isPublicIp(ip):
+        return (false, "host resolve para ip nao publico")
+    except CatchableError:
+      return (false, "dns invalido")
+    cur = cur.ai_next
+  if seen == 0:
+    return (false, "dns sem endereco")
+  (true, "")
+
+proc validatePublicUrl*(url: string): (bool, string) =
+  let (ok, why) = validatePublicUrlSyntax(url)
+  if not ok:
+    return (false, why)
+  checkResolvedHostPublic(url)
+
+# ------------------------------------------------------------- static files
+
+const StaticExts = [".html", ".htm", ".js", ".css", ".json", ".png", ".jpg",
+                    ".jpeg", ".gif", ".svg", ".ico", ".webp", ".txt",
+                    ".woff", ".woff2", ".webmanifest", ".xml", ".wasm",
+                    ".avif", ".mp3", ".mp4", ".webm", ".ogg", ".pdf", ".csv"]
+
+proc confinedStaticPath*(webDir, urlPath: string): string =
+  ## Caminho absoluto dentro do webDir, ou "" se fugir/nao for servivel.
+  if webDir.len == 0:
+    return ""
+  var decoded: string
+  try:
+    decoded = decodeUrl(urlPath)
+  except CatchableError:
+    return ""
+  if '\x00' in decoded or '\\' in decoded:
+    return ""
+  var parts: seq[string] = @[]
+  for part in decoded.split('/'):
+    if part.len == 0 or part == ".":
+      continue
+    if part == "..":
+      return "" # tentativa de fuga: recusa, nao normaliza em silencio
+    if part.startsWith("."):
+      return "" # dotfile/dotdir (.git, .env...) nunca serve
+    parts.add(part)
+  if parts.len == 0:
+    return ""
+  let ext = splitFile(parts[^1]).ext.toLowerAscii()
+  if ext notin StaticExts:
+    return ""
+  let baseAbs = absolutePath(webDir)
+  var full = baseAbs
+  for part in parts:
+    full = full / part
+  full = absolutePath(full)
+  if not (full == baseAbs or full.startsWith(baseAbs & DirSep)):
+    return ""
+  if fileExists(full):
+    # symlink nao pode apontar para fora
+    try:
+      let realBase = expandFilename(baseAbs)
+      let realFull = expandFilename(full)
+      if not (realFull == realBase or realFull.startsWith(realBase & DirSep)):
+        return ""
+      return realFull
+    except CatchableError:
+      return ""
+  ""
+
+# ---------------------------------------------------------------- responses
+
+proc corsHeaders(server: FloppyServer): seq[(string, string)] =
+  if server.config.corsOrigin.len > 0:
+    result = @[
+      ("Access-Control-Allow-Origin", server.config.corsOrigin),
+      ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
+      ("Access-Control-Allow-Headers", "Content-Type, X-Request-ID"),
+      ("Vary", "Origin")
+    ]
+
+proc sendJsonResponse*(server: FloppyServer, req: Request, code: HttpCode,
+                       data: JsonNode, reqId: string = "") {.async.} =
   var headerList = @[
     ("Content-Type", "application/json; charset=utf-8"),
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
-    ("Access-Control-Allow-Origin", "*"),
-    ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
-    ("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID"),
     ("Server", ServerHeader)
   ]
+  headerList.add(server.corsHeaders())
   if reqId.len > 0:
     headerList.add(("X-Request-ID", reqId))
-  var headers = newHttpHeaders(headerList)
-  await req.respond(code, $data, headers)
+  await req.respond(code, $data, newHttpHeaders(headerList))
 
-proc sendTextResponse*(req: Request, code: HttpCode, content: string, contentType: string = "text/html; charset=utf-8", reqId: string = "") {.async.} =
+proc sendTextResponse*(server: FloppyServer, req: Request, code: HttpCode,
+                       content: string,
+                       contentType: string = "text/html; charset=utf-8",
+                       reqId: string = "",
+                       extraHeaders: seq[(string, string)] = @[]) {.async.} =
   var headerList = @[
     ("Content-Type", contentType),
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
-    ("Access-Control-Allow-Origin", "*"),
     ("Server", ServerHeader)
   ]
+  for h in extraHeaders:
+    headerList.add(h)
+  headerList.add(server.corsHeaders())
   if reqId.len > 0:
     headerList.add(("X-Request-ID", reqId))
-  var headers = newHttpHeaders(headerList)
-  await req.respond(code, content, headers)
+  await req.respond(code, content, newHttpHeaders(headerList))
 
 proc resolveTargetURL*(input: string): string =
   let trimmed = input.strip()
@@ -92,8 +396,8 @@ proc resolveTargetURL*(input: string): string =
     of "google": return "https://html.duckduckgo.com/html/?q=ultimas+noticias"
     else: discard
 
-  if trimmed.startsWith("http://") or trimmed.startsWith("https://"):
-    let noProto = if trimmed.startsWith("https://"): trimmed[8..^1] else: trimmed[7..^1]
+  if lower.startsWith("http://") or lower.startsWith("https://"):
+    let noProto = if lower.startsWith("https://"): trimmed[8..^1] else: trimmed[7..^1]
     let host = if '/' in noProto: noProto[0 .. noProto.find('/') - 1] else: noProto
     let hostLower = host.toLowerAscii()
     case hostLower:
@@ -102,12 +406,26 @@ proc resolveTargetURL*(input: string): string =
       of "g1": return "https://g1.globo.com"
       of "uol": return "https://www.uol.com.br"
       else:
-        if '.' notin hostLower and hostLower != "localhost":
+        if '.' notin hostLower and ':' notin hostLower and '@' notin hostLower:
           return "https://www." & hostLower & ".com"
         return trimmed
 
   if ' ' in trimmed:
     return "https://html.duckduckgo.com/html/?q=" & encodeUrl(trimmed)
+
+  # Esquema estranho (file:, javascript:, gopher:) volta como veio para a
+  # validacao recusar; nao disfarca de https.
+  let colonPos = lower.find(':')
+  let slashPos = lower.find('/')
+  if colonPos > 0 and (slashPos == -1 or colonPos < slashPos):
+    let maybeScheme = lower[0 ..< colonPos]
+    var schemeLike = maybeScheme[0] in {'a'..'z'}
+    for ch in maybeScheme:
+      if ch notin {'a'..'z', '0'..'9', '+', '-', '.'}:
+        schemeLike = false
+    # host:porta legitimo (example.com:8080) tem ponto no "esquema"
+    if schemeLike and '.' notin maybeScheme:
+      return trimmed
 
   if '.' in trimmed:
     return "https://" & trimmed
@@ -116,101 +434,265 @@ proc resolveTargetURL*(input: string): string =
 
 var reqCounter: int = 0
 
+proc fetchMiniPage(target: string): Future[(bool, string, string)] {.async.} =
+  ## (ok, corpo-ou-motivo, url-final). Redirect a mao, revalidando cada salto;
+  ## teto de bytes lendo o stream; quem chama impoe o timeout total.
+  var current = target
+  var client = newAsyncHttpClient(
+    userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 FloppyURL-Nim/2.4.4",
+    maxRedirects = 0)
+  client.headers = newHttpHeaders([
+    ("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"),
+    ("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")])
+  defer: client.close()
+  for hop in 0 .. MaxMiniRedirects:
+    let (okUrl, why) = validatePublicUrl(current)
+    if not okUrl:
+      return (false, "alvo recusado: " & why, current)
+    let resp = await client.get(current)
+    if resp.code in [Http301, Http302, Http303, Http307, Http308]:
+      let loc = resp.headers.getOrDefault("Location")
+      if loc.len == 0:
+        return (false, "redirect sem destino", current)
+      if hop == MaxMiniRedirects:
+        return (false, "redirects demais", current)
+      current = $combine(parseUri(current), parseUri(loc))
+      continue
+    let ctype = resp.headers.getOrDefault("Content-Type").toLowerAscii()
+    if ctype.len > 0 and not (ctype.startsWith("text/") or
+        ctype.startsWith("application/xhtml+xml") or
+        ctype.startsWith("application/json")):
+      return (false, "conteudo nao e pagina de texto", current)
+    if resp.headers.hasKey("Content-Length"):
+      try:
+        if parseInt(resp.headers["Content-Length"]) > MaxMiniBytes:
+          return (false, "pagina grande demais", current)
+      except CatchableError:
+        discard
+    var body = newStringOfCap(64 * 1024)
+    while true:
+      let (hasData, chunk) = await resp.bodyStream.read()
+      if not hasData:
+        break
+      body.add(chunk)
+      if body.len > MaxMiniBytes:
+        return (false, "pagina grande demais", current)
+    return (true, body, current)
+  (false, "redirects demais", current)
+
+proc miniLimitOk(server: FloppyServer): bool =
+  ## Mesmo limite da auditoria para /mini, /search e /pack que busca URL:
+  ## 4 simultaneas e 60/minuto. Quem chama incrementa ao comecar a busca.
+  let nowSec = getTime().toUnix()
+  if nowSec - server.miniWindowStart >= 60:
+    server.miniWindowStart = nowSec
+    server.miniWindowCount = 0
+  server.activeMini < MaxMiniConcurrent and
+    server.miniWindowCount < MaxMiniPerMinute
+
 proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
   let path = req.url.path
   reqCounter += 1
-  let reqId = if req.headers.hasKey("X-Request-ID"): $req.headers["X-Request-ID"] else: "req-" & $getTime().toUnix() & "-" & $reqCounter
+  let givenId = if req.headers.hasKey("X-Request-ID"):
+                  sanitizeRequestId($req.headers["X-Request-ID"])
+                else: ""
+  let reqId = if givenId.len > 0: givenId
+              else: "req-" & $getTime().toUnix() & "-" & $reqCounter
 
-  logJson("INFO", "Incoming HTTP request", [("path", path), ("method", $req.reqMethod), ("request_id", reqId)])
+  # Log: metodo + caminho, nunca query/corpo/segredo.
+  logJson("INFO", "Incoming HTTP request",
+          [("path", path), ("method", $req.reqMethod), ("request_id", reqId)])
+
+  # Buscador PocketWeb portado do Go (SearchHandler): /search?q= devolve
+  # JSON [{title, snippet, url}] do Bing, resultados ja miniaturizados.
+  if path == "/search":
+    var q = ""
+    for (k, v) in decodeQuery(req.url.query):
+      if k == "q": q = v
+    if q.strip().len == 0:
+      await server.sendJsonResponse(req, Http400,
+        %*{"error": "parâmetro 'q' obrigatório"}, reqId)
+      return
+    if q.len > 300:
+      await server.sendJsonResponse(req, Http400,
+        %*{"error": "busca longa demais"}, reqId)
+      return
+    if not server.miniLimitOk():
+      await server.sendJsonResponse(req, Http429,
+        %*{"error": "muitas buscas agora, tente em instantes"}, reqId)
+      return
+    # Mesma fonte do Go, com regiao/idioma explicitos: sem cc/setlang o
+    # Bing devolve "sem resultados" para IP de datacenter (medido).
+    let endpoint = "https://www.bing.com/search?q=" & encodeUrl(q) &
+      "&cc=BR&setlang=pt-BR&mkt=pt-BR"
+    server.activeMini += 1
+    server.miniWindowCount += 1
+    try:
+      let fetchFut = fetchMiniPage(endpoint)
+      let finished = await withTimeout(fetchFut, MiniTimeoutMs)
+      if not finished:
+        await server.sendJsonResponse(req, Http504,
+          %*{"error": "a busca demorou demais"}, reqId)
+        return
+      let (okFetch, bodyOrWhy, _) = fetchFut.read()
+      if not okFetch:
+        await server.sendJsonResponse(req, Http502,
+          %*{"error": "falha na busca: " & bodyOrWhy}, reqId)
+        return
+      let items = parseBingResults(bodyOrWhy)
+      logJson("INFO", "PocketWeb search",
+              [("results", $items.len), ("request_id", reqId)])
+      await server.sendJsonResponse(req, Http200,
+                                    searchItemsToJson(items), reqId)
+    except CatchableError as e:
+      logJson("ERROR", "PocketWeb search failed",
+              [("error", e.msg), ("request_id", reqId)])
+      await server.sendJsonResponse(req, Http502,
+        %*{"error": "falha na busca"}, reqId)
+    finally:
+      server.activeMini -= 1
+    return
 
   # Pure Nim Web Miniaturizer Proxy: /mini?url=...
-  if path == "/mini" or path == "/proxy" or path == "/search":
+  if path == "/mini" or path == "/proxy":
     var queryInput = ""
     for (k, v) in decodeQuery(req.url.query):
       if k == "url" or k == "q":
         queryInput = v
 
     if queryInput.len == 0:
-      await req.sendTextResponse(Http400, "<h1>Erro: parâmetro 'url' ou 'q' ausente</h1>", "text/html; charset=utf-8", reqId)
+      await server.sendTextResponse(req, Http400,
+        "<h1>Erro: parâmetro 'url' ou 'q' ausente</h1>",
+        "text/html; charset=utf-8", reqId)
+      return
+
+    # Limite simples de uso (protege a maquininha e o alvo).
+    if not server.miniLimitOk():
+      await server.sendTextResponse(req, Http429,
+        "<h1>Erro: muitas buscas agora, tente em instantes</h1>",
+        "text/html; charset=utf-8", reqId)
       return
 
     let target = resolveTargetURL(queryInput)
-    logJson("INFO", "Nim Proxy Miniaturizing target URL", [("input", queryInput), ("resolved", target), ("request_id", reqId)])
+    let (okSyntax, whySyntax) = validatePublicUrlSyntax(target)
+    if not okSyntax:
+      logJson("WARN", "Mini target refused",
+              [("reason", whySyntax), ("request_id", reqId)])
+      await server.sendTextResponse(req, Http403,
+        "<h1>Erro: alvo recusado (" & escapeHtml(whySyntax) & ")</h1>",
+        "text/html; charset=utf-8", reqId)
+      return
+    # Log so esquema+host, sem caminho/query que pode carregar segredo.
+    let tu = parseUri(target)
+    logJson("INFO", "Nim Proxy Miniaturizing target",
+            [("host", tu.hostname), ("request_id", reqId)])
 
-    var client = newAsyncHttpClient(userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FloppyURL-Nim/2.2")
+    server.activeMini += 1
+    server.miniWindowCount += 1
     try:
-      let resp = await client.get(target)
-      let rawContent = await resp.body
-      let cleaned = injectPocketWebScript(minifyHTML(rawContent), target)
-      await req.sendTextResponse(Http200, cleaned, "text/html; charset=utf-8", reqId)
+      let fetchFut = fetchMiniPage(target)
+      let finished = await withTimeout(fetchFut, MiniTimeoutMs)
+      if not finished:
+        logJson("ERROR", "Nim Proxy fetch timeout",
+                [("host", tu.hostname), ("request_id", reqId)])
+        await server.sendTextResponse(req, Http504,
+          "<h1>Erro: o site demorou demais para responder</h1>",
+          "text/html; charset=utf-8", reqId)
+        return
+      let (okFetch, bodyOrWhy, finalUrl) = fetchFut.read()
+      if not okFetch:
+        let code = if bodyOrWhy.startsWith("alvo recusado"): Http403 else: Http502
+        logJson("ERROR", "Nim Proxy fetch failed",
+                [("host", tu.hostname), ("error", bodyOrWhy),
+                 ("request_id", reqId)])
+        await server.sendTextResponse(req, code,
+          "<h1>Erro ao acessar o site via Nim: " & escapeHtml(bodyOrWhy) & "</h1>",
+          "text/html; charset=utf-8", reqId)
+        return
+      let cleaned = minifyHTML(injectPocketWebScript(
+        stripHeavy(bodyOrWhy), finalUrl))
+      await server.sendTextResponse(req, Http200, cleaned,
+        "text/html; charset=utf-8", reqId,
+        @[("X-Floppy-Original-Bytes", $bodyOrWhy.len),
+         ("X-Floppy-Mini-Bytes", $cleaned.len),
+         ("X-Floppy-Final-Url", finalUrl)])
     except CatchableError as e:
-      logJson("ERROR", "Nim Proxy fetch failed", [("target", target), ("error", e.msg), ("request_id", reqId)])
-      await req.sendTextResponse(Http502, "<h1>Erro ao acessar " & target & " via Nim: " & e.msg & "</h1>", "text/html; charset=utf-8", reqId)
+      logJson("ERROR", "Nim Proxy fetch failed",
+              [("host", tu.hostname), ("error", e.msg), ("request_id", reqId)])
+      await server.sendTextResponse(req, Http502,
+        "<h1>Erro ao acessar o site via Nim</h1>",
+        "text/html; charset=utf-8", reqId)
     finally:
-      client.close()
+      server.activeMini -= 1
     return
 
   # 1. P0.3: Rigid payload body size limit check (<= 1MB)
   if req.body.len > MaxBodyBytes:
-    logJson("WARN", "Payload rejected: exceeds 1MB limit", [("size", $req.body.len), ("request_id", reqId)])
-    await req.sendJsonResponse(Http413, %*{"error": "Payload Too Large: body exceeds maximum allowed 1MB"}, reqId)
+    logJson("WARN", "Payload rejected: exceeds 1MB limit",
+            [("size", $req.body.len), ("request_id", reqId)])
+    await server.sendJsonResponse(req, Http413,
+      %*{"error": "Payload Too Large: body exceeds maximum allowed 1MB"}, reqId)
     return
 
-  # CORS Pre-flight
+  # CORS Pre-flight (so responde CORS se uma origem foi configurada)
   if req.reqMethod == HttpOptions:
-    var headers = newHttpHeaders([
-      ("Access-Control-Allow-Origin", "*"),
-      ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
-      ("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Request-ID"),
+    var headerList = @[
       ("X-Content-Type-Options", "nosniff"),
       ("X-Frame-Options", "DENY"),
       ("X-Request-ID", reqId)
-    ])
-    await req.respond(Http204, "", headers)
+    ]
+    headerList.add(server.corsHeaders())
+    await req.respond(Http204, "", newHttpHeaders(headerList))
     return
 
-  # P2.1: Healthcheck and Livez probes (< 2ms response)
+  # P2.1: Healthcheck and Livez probes
   if path == "/health" or path == "/livez" or path == "/v1/health":
-    await req.sendJsonResponse(Http200, %*{
+    let uptimeSec = int((getMonoTime() - server.startedAt).inSeconds)
+    await server.sendJsonResponse(req, Http200, %*{
       "status": "online",
-      "engine": "Nim 2.2+ (FloppyURL Pure Engine)",
+      "engine": "Nim 2.4.4 (FloppyURL Pure Engine)",
       "rtk": "enabled",
       "multi_ip": if server.router.hasSocks5: "active" else: "single",
-      "uptime": $now()
+      "uptime_seconds": uptimeSec
     }, reqId)
     return
 
-  # P0.2 Semantic Status Codes: Simulated 500 endpoint
-  if path == "/v1/simulate-error":
-    logJson("ERROR", "Simulated internal server error triggered", [("request_id", reqId)])
-    await req.sendJsonResponse(Http500, %*{"error": "Internal Server Error", "code": 500}, reqId)
+  # Simulated 500 endpoint: desligado por padrao, so para teste explicito.
+  if path == "/v1/simulate-error" and server.config.enableSimulateError:
+    logJson("ERROR", "Simulated internal server error triggered",
+            [("request_id", reqId)])
+    await server.sendJsonResponse(req, Http500,
+      %*{"error": "Internal Server Error", "code": 500}, reqId)
     return
 
   # Router: /v1/models
   if path == "/v1/models":
     if not server.config.enableRouter:
-      await req.sendJsonResponse(Http404, %*{"error": "Router module is disabled"}, reqId)
+      await server.sendJsonResponse(req, Http404,
+        %*{"error": "Router module is disabled"}, reqId)
       return
-    await req.sendJsonResponse(Http200, getModelsList(), reqId)
+    await server.sendJsonResponse(req, Http200, getModelsList(), reqId)
     return
 
-  # Router: /v1/chat/completions
+  # Router: /v1/chat/completions (resposta simulada, nao chama provedor)
   if path == "/v1/chat/completions":
     if not server.config.enableRouter:
-      await req.sendJsonResponse(Http404, %*{"error": "Router module is disabled"}, reqId)
+      await server.sendJsonResponse(req, Http404,
+        %*{"error": "Router module is disabled"}, reqId)
       return
 
     if req.reqMethod != HttpPost:
-      await req.sendJsonResponse(Http405, %*{"error": "Method Not Allowed: use POST"}, reqId)
+      await server.sendJsonResponse(req, Http405,
+        %*{"error": "Method Not Allowed: use POST"}, reqId)
       return
 
-    # P0.1: Strict JSON body validation
     var parsedJson: JsonNode
     try:
       parsedJson = parseJson(req.body)
     except JsonParsingError as e:
-      logJson("WARN", "Invalid JSON body received", [("error", e.msg), ("request_id", reqId)])
-      await req.sendJsonResponse(Http400, %*{
+      logJson("WARN", "Invalid JSON body received",
+              [("error", e.msg), ("request_id", reqId)])
+      await server.sendJsonResponse(req, Http400, %*{
         "error": "Bad Request: Invalid JSON payload",
         "detail": e.msg
       }, reqId)
@@ -223,15 +705,14 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
       of 422: Http422
       else: Http500
 
-    await req.sendJsonResponse(httpCode, respJson, reqId)
+    await server.sendJsonResponse(req, httpCode, respJson, reqId)
     return
 
-  # PocketWeb Packager: /pack (P0.2: 201 Created on resource generation)
+  # PocketWeb Packager: /pack (201 Created on resource generation)
   if path == "/pack":
     var targetURL = ""
     var rawHTML = ""
 
-    # Check query params first: ?url=...
     for (k, v) in decodeQuery(req.url.query):
       if k == "url":
         targetURL = v
@@ -245,32 +726,86 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
         rawHTML = req.body
 
     if targetURL.len == 0:
-      await req.sendJsonResponse(Http400, %*{"error": "Missing required 'url' parameter"}, reqId)
+      await server.sendJsonResponse(req, Http400,
+        %*{"error": "Missing required 'url' parameter"}, reqId)
+      return
+
+    # /pack nao busca nada, mas o link embutido so pode ser http/https
+    # (nada de javascript:/data:) e vai escapado no href.
+    let lowerTarget = targetURL.strip().toLowerAscii()
+    let colonPos = lowerTarget.find(':')
+    let slashPos = lowerTarget.find('/')
+    if colonPos > 0 and (slashPos == -1 or colonPos < slashPos) and
+       not (lowerTarget.startsWith("http://") or
+            lowerTarget.startsWith("https://")):
+      await server.sendJsonResponse(req, Http400,
+        %*{"error": "Only http/https URLs can be packed"}, reqId)
+      return
+    if targetURL.len > MaxUrlLen:
+      await server.sendJsonResponse(req, Http400,
+        %*{"error": "URL too long"}, reqId)
       return
 
     if rawHTML.len == 0:
-      rawHTML = "<!DOCTYPE html><html><head><title>PocketWeb</title></head><body><h1>FloppyURL</h1><a href=\"" & targetURL & "\">Link</a></body></html>"
+      # Porte do PackHandler em Go: sem html no corpo, busca a URL de
+      # verdade e empacota a pagina. Mesma validacao/limite do /mini.
+      targetURL = resolveTargetURL(targetURL)
+      let (okSyntax, whySyntax) = validatePublicUrlSyntax(targetURL)
+      if not okSyntax:
+        await server.sendJsonResponse(req, Http403,
+          %*{"error": "alvo recusado: " & whySyntax}, reqId)
+        return
+      if not server.miniLimitOk():
+        await server.sendJsonResponse(req, Http429,
+          %*{"error": "muitas buscas agora, tente em instantes"}, reqId)
+        return
+      server.activeMini += 1
+      server.miniWindowCount += 1
+      try:
+        let fetchFut = fetchMiniPage(targetURL)
+        let finished = await withTimeout(fetchFut, MiniTimeoutMs)
+        if not finished:
+          await server.sendJsonResponse(req, Http504,
+            %*{"error": "o site demorou demais para responder"}, reqId)
+          return
+        let (okFetch, bodyOrWhy, finalUrl) = fetchFut.read()
+        if not okFetch:
+          let code = if bodyOrWhy.startsWith("alvo recusado"): Http403
+                     else: Http502
+          await server.sendJsonResponse(req, code,
+            %*{"error": "falha ao baixar: " & bodyOrWhy}, reqId)
+          return
+        rawHTML = bodyOrWhy
+        targetURL = finalUrl
+      except CatchableError as e:
+        logJson("ERROR", "PocketWeb pack fetch failed",
+                [("error", e.msg), ("request_id", reqId)])
+        await server.sendJsonResponse(req, Http502,
+          %*{"error": "falha ao baixar a pagina"}, reqId)
+        return
+      finally:
+        server.activeMini -= 1
 
-    let packRes = packHTML(rawHTML, targetURL)
-    await req.sendJsonResponse(Http201, packRes.toJson(), reqId)
+    var packRes: PackResponse
+    {.cast(gcsafe).}:
+      # mini_ia do packager grava log local; chamada sincrona curta.
+      packRes = packHTML(rawHTML, targetURL)
+    await server.sendJsonResponse(req, Http201, packRes.toJson(), reqId)
     return
 
-  # Static Website / Root file server
-  if path == "/" or path == "/index.html":
-    let indexPath = server.config.webDir / "index.html"
-    if fileExists(indexPath):
-      let content = readFile(indexPath)
-      await req.sendTextResponse(Http200, content, "text/html; charset=utf-8", reqId)
-      return
-    else:
-      await req.sendTextResponse(Http200, "<h1>⚡ FloppyURL PocketWeb Pure Nim 2.2+ Engine Online</h1><p>Status: Ready</p>", "text/html; charset=utf-8", reqId)
-      return
+  # Cara do buscador PocketWeb, servida pelo proprio Floppy (mesma origem):
+  # busca em /search, clique abre pelo /pack, link interno repete o ciclo.
+  # Embutida no binario para nao depender do index.html velho do webDir,
+  # que chamava servicos de terceiros em vez do proprio /mini.
+  if path == "/" or path == "/index.html" or path == "/busca":
+    await server.sendTextResponse(req, Http200, PocketBuscaHtml,
+                                  "text/html; charset=utf-8", reqId)
+    return
 
-  # Serve other static files in webDir
+  # Serve other static files, confined inside webDir
   if server.config.webDir.len > 0:
-    let relPath = if path.startsWith("/"): path[1..^1] else: path
-    let fullPath = server.config.webDir / relPath
-    if fileExists(fullPath):
+    let fullPath = confinedStaticPath(server.config.webDir, path)
+    if fullPath.len > 0 and getFileSize(fullPath) <= MaxStaticBytes:
       let content = readFile(fullPath)
       let ext = splitFile(fullPath).ext.toLowerAscii()
       let mime = case ext:
@@ -280,26 +815,35 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
         of ".json": "application/json; charset=utf-8"
         of ".png": "image/png"
         of ".svg": "image/svg+xml"
+        of ".wasm": "application/wasm"
+        of ".jpg", ".jpeg": "image/jpeg"
+        of ".gif": "image/gif"
+        of ".webp": "image/webp"
+        of ".ico": "image/x-icon"
         else: "application/octet-stream"
-      await req.sendTextResponse(Http200, content, mime, reqId)
+      await server.sendTextResponse(req, Http200, content, mime, reqId)
       return
 
-  # Default 404
-  await req.sendJsonResponse(Http404, %*{"error": "Not Found", "path": path}, reqId)
+  # Default 404 (sem refletir o caminho pedido)
+  await server.sendJsonResponse(req, Http404, %*{"error": "Not Found"}, reqId)
 
 proc startServer*(server: FloppyServer) {.async.} =
   server.isRunning = true
+  server.startedAt = getMonoTime()
   let port = Port(server.config.port)
+  let bindAddr = if server.config.bindAddr.len > 0: server.config.bindAddr
+                 else: "127.0.0.1"
   logJson("INFO", "FloppyURL Pure Nim Server starting", [
     ("port", $server.config.port),
+    ("bind", bindAddr),
     ("webDir", server.config.webDir),
     ("router", $server.config.enableRouter)
   ])
-  
+
   proc cb(req: Request) {.async.} =
     await server.handleRequest(req)
 
-  server.httpServer.listen(port)
+  server.httpServer.listen(port, bindAddr)
   while server.isRunning:
     if server.httpServer.shouldAcceptRequest():
       await server.httpServer.acceptRequest(cb)

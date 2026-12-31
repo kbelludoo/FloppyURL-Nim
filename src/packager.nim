@@ -21,9 +21,23 @@ type
     nivel_mini_ia*: int
     timeout_socks_ms*: int
 
-## Injects base href and parent navigation listener into HTML.
+proc escapeAttr*(s: string): string =
+  ## Escapa valor refletido em atributo HTML (href).
+  result = newStringOfCap(s.len)
+  for c in s:
+    case c
+    of '&': result.add("&amp;")
+    of '<': result.add("&lt;")
+    of '>': result.add("&gt;")
+    of '"': result.add("&quot;")
+    of '\'': result.add("&#39;")
+    else: result.add(c)
+
+const ReaderStyle* = "<style>body{font-family:system-ui,sans-serif;line-height:1.55;margin:0 auto;padding:16px;max-width:760px;color:#17202a;background:#fff;overflow-wrap:break-word}img,video,iframe{max-width:100%}a{color:#0b57d0}table{border-collapse:collapse;max-width:100%}td,th{border:1px solid #ccc;padding:6px}pre{overflow-x:auto}</style>"
+
+## Injects base href, reader style and parent navigation listener into HTML.
 proc injectPocketWebScript*(rawHTML, targetURL: string): string =
-  let injection = "<base href=\"" & targetURL & "\"><script>document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.href&&!a.href.startsWith('javascript:')&&!a.href.startsWith('#')){e.preventDefault();window.parent.postMessage({type:'POCKET_NAV',url:a.href},'*');}});</script>"
+  let injection = "<base href=\"" & escapeAttr(targetURL) & "\">" & ReaderStyle & "<script>document.addEventListener('click',function(e){var a=e.target.closest('a');if(a&&a.href&&!a.href.startsWith('javascript:')&&!a.href.startsWith('#')){e.preventDefault();window.parent.postMessage({type:'POCKET_NAV',url:a.href},'*');}});</script>"
   let lower = rawHTML.toLowerAscii()
   let headPos = lower.find("<head>")
   if headPos != -1:
@@ -60,9 +74,102 @@ proc minifyHTML*(input: string): string =
     result.add(input[i])
     i += 1
 
+const DropWithContent = ["script", "style", "iframe", "object", "noscript",
+  "svg", "video", "audio", "canvas", "template", "form", "button", "select",
+  "textarea"]
+const DropVoid = ["link", "meta", "img", "input", "source", "track", "embed",
+  "base", "hr"]
+
+proc attrValue(tag, name: string): string =
+  ## Valor de atributo dentro de uma tag ja isolada (com aspas ou sem).
+  let lower = tag.toLowerAscii()
+  var i = lower.find(name & "=")
+  if i < 0: return ""
+  i += name.len + 1
+  if i < tag.len and tag[i] in {'"', '\''}:
+    let q = tag[i]
+    let j = tag.find(q, i + 1)
+    if j < 0: return tag[i + 1 .. ^1]
+    return tag[i + 1 ..< j]
+  var j = i
+  while j < tag.len and tag[j] notin {' ', '\t', '>', '/'}:
+    j += 1
+  tag[i ..< j]
+
+proc stripHeavy*(input: string): string =
+  ## Leitura leve de verdade: fora script/estilo/iframe/imagem/video e
+  ## atributo pesado ou executavel; fica texto, titulo e link navegavel.
+  ## E o que faz a economia ser real no celular, nao so no HTML baixado.
+  result = newStringOfCap(input.len)
+  let lower = input.toLowerAscii()
+  var i = 0
+  while i < input.len:
+    if input[i] != '<':
+      result.add(input[i])
+      i += 1
+      continue
+    if lower.continuesWith("<!--", i):
+      let j = lower.find("-->", i + 4)
+      i = if j < 0: input.len else: j + 3
+      continue
+    let gt = input.find('>', i)
+    if gt < 0:
+      break
+    let tag = input[i .. gt]
+    var name = ""
+    var k = i + 1
+    let closing = k < input.len and input[k] == '/'
+    if closing: k += 1
+    while k < input.len and input[k] in {'a'..'z', 'A'..'Z', '0'..'9'}:
+      name.add(input[k].toLowerAscii())
+      k += 1
+    if name.len == 0:
+      i = gt + 1
+      continue
+    if name in DropWithContent:
+      if closing:
+        i = gt + 1
+        continue
+      # pula ate o fechamento correspondente (sem aninhamento perfeito:
+      # suficiente para script/style/iframe, que nao aninham no mesmo nome)
+      let closeTag = "</" & name
+      let j = lower.find(closeTag, gt)
+      if j < 0:
+        i = gt + 1
+      else:
+        let closeGt = input.find('>', j)
+        i = if closeGt < 0: input.len else: closeGt + 1
+      continue
+    if name in DropVoid:
+      if name == "img":
+        let alt = attrValue(tag, "alt").strip()
+        if alt.len > 0:
+          result.add(" [imagem: " & escapeAttr(alt) & "] ")
+      i = gt + 1
+      continue
+    if closing:
+      result.add("</" & name & ">")
+      i = gt + 1
+      continue
+    # Tag que fica: so href seguro em <a> e colspan/rowspan em tabela.
+    result.add("<" & name)
+    if name == "a":
+      let href = attrValue(tag, "href").strip()
+      let lh = href.toLowerAscii()
+      if href.len > 0 and not lh.startsWith("javascript:") and
+         not lh.startsWith("data:") and not lh.startsWith("vbscript:"):
+        result.add(" href=\"" & escapeAttr(href) & "\"")
+    if name in ["td", "th"]:
+      for a in ["colspan", "rowspan"]:
+        let v = attrValue(tag, a)
+        if v.len > 0 and v.allCharsInSet({'0'..'9'}):
+          result.add(" " & a & "=\"" & v & "\"")
+    result.add(">")
+    i = gt + 1
+
 proc packHTML*(rawHTML, targetURL: string): PackResponse =
   let origBytes = rawHTML.len
-  let injected = injectPocketWebScript(rawHTML, targetURL)
+  let injected = injectPocketWebScript(stripHeavy(rawHTML), targetURL)
   # Mini IA especialista do FloppyURL: nivel 0 (pagina pequena)
   # pula a minificacao; nivel >= 1 mantem o comportamento atual.
   var ia = carregarMiniIaFloppy()
@@ -86,22 +193,18 @@ proc packHTML*(rawHTML, targetURL: string): PackResponse =
   else:
     0.0
 
-  # Aprendizado ligado no loop: o sinal real e quanto a
-  # miniaturizacao encolheu a pagina neste pack (o deflate aqui
-  # e stored, entao reduction_pct nao mede o nivel). Grava no
+  # Aprendizado ligado no loop: sinal real e quanto o pack encolheu
+  # a pagina (agora o deflate comprime de verdade). Grava no
   # mini_ia.log sem nunca derrubar o pack se o log falhar.
-  let reducaoMini = if injected.len > 0:
-      float64(injected.len - minified.len) / float64(injected.len) * 100.0
-    else: 0.0
   var medidasResultado = medidas
-  medidasResultado.reducaoAnteriorPct = reducaoMini
-  ia.aprender(medidasResultado, saida = 0, funcionou = reducaoMini > 0.0)
+  medidasResultado.reducaoAnteriorPct = reduction
+  ia.aprender(medidasResultado, saida = 0, funcionou = reduction > 0.0)
 
-  let bootURL = "https://kbelludoo.github.io/FloppyURL/#v2;" & algo & ";[1/1];" & chunkSHA & ";" & chunkSHA & ";" & encoded
+  let bootURL = "https://kbelludoo.github.io/FloppyURL-Nim/#v2;" & algo & ";[1/1];" & chunkSHA & ";" & chunkSHA & ";" & encoded
 
   return PackResponse(
     status: "success",
-    engine: "Nim 2.2+ (PocketWeb Pure Engine)",
+    engine: "Nim 2.4.4 (PocketWeb Pure Engine)",
     algorithm: algo,
     original_url: targetURL,
     original_bytes: origBytes,

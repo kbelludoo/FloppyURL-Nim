@@ -1,4 +1,4 @@
-## FloppyURL 100% Pure Nim 2.2+ Unified Executable
+## FloppyURL 100% Pure Nim 2.4.4 Unified Executable
 ## Serves Web, RouterGo Gateway, RTK Token Kompressor, and PocketWeb Packager.
 
 import std/[os, strutils, asyncdispatch, json]
@@ -8,8 +8,8 @@ import packager
 
 proc printBanner(port: int, webDir: string, router: bool) =
   echo "================================================================================"
-  echo "🚀 FloppyURL Pure Nim 2.2+ Engine (Zero External Dependencies)"
-  echo "   • Runtime:      Nim 2.2+ with ARC/ORC deterministic memory management"
+  echo "🚀 FloppyURL Pure Nim 2.4.4 Engine (Zero External Dependencies)"
+  echo "   • Runtime:      Nim 2.4.4 with ARC/ORC deterministic memory management"
   echo "   • Web Server:   Online at http://localhost:", port
   echo "   • Static Dir:   ", (if webDir.len > 0: webDir else: "(internal embedded)")
   echo "   • Router /v1:   ", (if router: "ENABLED (/v1/chat/completions, /v1/models)" else: "DISABLED")
@@ -28,6 +28,9 @@ proc main() =
   var port = 8888
   var webDir = ""
   var enableRouter = false
+  var bindAddr = getEnv("FLOPPY_BIND", "127.0.0.1")
+  var corsOrigin = getEnv("FLOPPY_CORS_ORIGIN", "")
+  var enableSimulateError = getEnv("FLOPPY_ENABLE_SIMULATE_ERROR", "") == "1"
   var cliRTK = false
   var rtkInput = ""
   var cliPack = false
@@ -53,6 +56,16 @@ proc main() =
         i += 1
     elif arg == "-router" or arg == "--router":
       enableRouter = true
+    elif arg.startsWith("-bind:") or arg.startsWith("--bind:"):
+      bindAddr = arg[arg.find(':') + 1 .. ^1]
+    elif arg == "-bind" or arg == "--bind":
+      if i + 1 < args.len:
+        bindAddr = args[i+1]
+        i += 1
+    elif arg.startsWith("-cors-origin:") or arg.startsWith("--cors-origin:"):
+      corsOrigin = arg[arg.find(':') + 1 .. ^1]
+    elif arg == "-simulate-error" or arg == "--simulate-error":
+      enableSimulateError = true
     elif arg == "-rtk" or arg == "--rtk":
       cliRTK = true
       if i + 1 < args.len and not args[i+1].startsWith("-"):
@@ -77,7 +90,7 @@ proc main() =
 
   # CLI mode: Pack
   if cliPack:
-    let rawHTML = "<!DOCTYPE html><html><head><title>FloppyURL</title></head><body><h1>PocketWeb Pure Nim</h1><a href=\"" & packURL & "\">Launch</a></body></html>"
+    let rawHTML = "<!DOCTYPE html><html><head><title>FloppyURL</title></head><body><h1>PocketWeb Pure Nim</h1><a href=\"" & escapeAttr(packURL) & "\">Launch</a></body></html>"
     let res = packHTML(rawHTML, packURL)
     echo pretty(res.toJson(), 2)
     return
@@ -87,7 +100,10 @@ proc main() =
   let cfg = ServerConfig(
     port: port,
     webDir: webDir,
-    enableRouter: enableRouter
+    enableRouter: enableRouter,
+    bindAddr: bindAddr,
+    corsOrigin: corsOrigin,
+    enableSimulateError: enableSimulateError
   )
   let srv = newFloppyServer(cfg)
 
