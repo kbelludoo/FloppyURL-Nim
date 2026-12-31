@@ -443,6 +443,11 @@ proc fetchMiniPage(target: string): Future[(bool, string, string)] {.async.} =
     maxRedirects = 0)
   client.headers = newHttpHeaders([
     ("Accept-Language", "pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7"),
+    # Sem isto o Bing (e outros) manda gzip e o bodyStream entrega os bytes
+    # comprimidos crus: o parser nao acha resultado nenhum (medido na
+    # Oracle, busca voltava []). Quem economiza e o cliente do Floppy, que
+    # recebe miniaturizado; a busca servidor->site vai sem compressao.
+    ("Accept-Encoding", "identity"),
     ("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")])
   defer: client.close()
   for hop in 0 .. MaxMiniRedirects:
@@ -528,18 +533,31 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
     server.activeMini += 1
     server.miniWindowCount += 1
     try:
-      let fetchFut = fetchMiniPage(endpoint)
-      let finished = await withTimeout(fetchFut, MiniTimeoutMs)
-      if not finished:
-        await server.sendJsonResponse(req, Http504,
-          %*{"error": "a busca demorou demais"}, reqId)
+      # O Bing as vezes devolve pagina sem resultados para a mesma consulta
+      # e responde na tentativa seguinte (medido na Oracle): tenta de novo
+      # uma vez, sem cc/setlang, antes de devolver lista vazia.
+      var items: seq[SearchItem] = @[]
+      var lastWhy = ""
+      for attempt in 0 .. 1:
+        let ep = if attempt == 0: endpoint
+                 else: "https://www.bing.com/search?q=" & encodeUrl(q)
+        let fetchFut = fetchMiniPage(ep)
+        let finished = await withTimeout(fetchFut, MiniTimeoutMs)
+        if not finished:
+          lastWhy = "a busca demorou demais"
+          continue
+        let (okFetch, bodyOrWhy, _) = fetchFut.read()
+        if not okFetch:
+          lastWhy = "falha na busca: " & bodyOrWhy
+          continue
+        items = parseBingResults(bodyOrWhy)
+        if items.len > 0:
+          break
+      if items.len == 0 and lastWhy.len > 0:
+        await server.sendJsonResponse(req,
+          if lastWhy == "a busca demorou demais": Http504 else: Http502,
+          %*{"error": lastWhy}, reqId)
         return
-      let (okFetch, bodyOrWhy, _) = fetchFut.read()
-      if not okFetch:
-        await server.sendJsonResponse(req, Http502,
-          %*{"error": "falha na busca: " & bodyOrWhy}, reqId)
-        return
-      let items = parseBingResults(bodyOrWhy)
       logJson("INFO", "PocketWeb search",
               [("results", $items.len), ("request_id", reqId)])
       await server.sendJsonResponse(req, Http200,
@@ -786,10 +804,7 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
       finally:
         server.activeMini -= 1
 
-    var packRes: PackResponse
-    {.cast(gcsafe).}:
-      # mini_ia do packager grava log local; chamada sincrona curta.
-      packRes = packHTML(rawHTML, targetURL)
+    let packRes = packHTML(rawHTML, targetURL)
     await server.sendJsonResponse(req, Http201, packRes.toJson(), reqId)
     return
 
