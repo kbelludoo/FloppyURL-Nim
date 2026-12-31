@@ -1,106 +1,57 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FloppyURL-Nim — PocketWeb no navegador</title>
-<meta name="description" content="PocketWeb de verdade no navegador: cole texto ou HTML, empacote com deflate e gere um link com a página inteira dentro dele. Sem servidor, em Nim puro.">
-<style>*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;background:#0f1419;color:#e6edf3;line-height:1.55}
-main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
-h1{font-size:1.55rem;line-height:1.25;margin:.4em 0}h2{font-size:1.15rem;margin-top:1.6em}
-a{color:#58a6ff}.selo{display:inline-block;background:#1c2b1a;color:#7ee787;border:1px solid #2ea043;border-radius:999px;padding:2px 10px;font-size:.8rem}
-.cartao{background:#161c24;border:1px solid #2a3441;border-radius:12px;padding:16px;margin:16px 0}
-label{display:block;margin:12px 0 4px;font-weight:600}
-input,textarea,select{width:100%;padding:10px;border-radius:8px;border:1px solid #2a3441;background:#0f1419;color:#e6edf3;font-size:1rem}
-textarea{font-family:ui-monospace,monospace;font-size:.9rem}
-button{margin-top:12px;width:100%;padding:12px;border:0;border-radius:8px;background:#2ea043;color:#fff;font-size:1.05rem;font-weight:700;cursor:pointer}
-button.secundario{background:#212b36;color:#e6edf3;border:1px solid #2a3441}
-pre{overflow-x:auto;background:#0a0e13;border:1px solid #2a3441;border-radius:8px;padding:12px;font-size:.85rem;white-space:pre-wrap;word-break:break-word}
-.linha{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #232c38}
-.linha strong{text-align:right}.ok{color:#7ee787;font-weight:700}.erro{color:#ff7b72;font-weight:700}
-.nota{color:#9fb0c1;font-size:.9rem}
-iframe{width:100%;height:420px;border:1px solid #2a3441;border-radius:8px;background:#fff}
-footer{color:#9fb0c1;font-size:.88rem;border-top:1px solid #232c38;margin-top:32px;padding-top:14px}
+<meta name="theme-color" content="#f4f2ec">
+<meta name="description" content="Empacote texto ou HTML dentro de um link PocketWeb V2. Deflate, hash e leitura local no navegador, sem servidor no meio.">
+<title>FloppyURL-Nim · PocketWeb no navegador</title>
+<style>
+:root{color-scheme:light;--ink:#1c2925;--muted:#68766e;--paper:#f4f2ec;--card:#fffefa;--line:#e3e4dc;--green:#285b46;--green-dark:#173d2e;--soft:#e8f0e8;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;font-synthesis:none;text-rendering:optimizeLegibility}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-width:320px;color:var(--ink);background:radial-gradient(ellipse at 82% 2%,rgba(205,222,205,.62),transparent 32rem),var(--paper);line-height:1.55}
+a{color:inherit}.topbar{width:min(1160px,calc(100% - 40px));height:72px;margin:auto;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(28,41,37,.12)}.brand{display:flex;align-items:center;gap:11px;text-decoration:none;font-size:.88rem;font-weight:820;letter-spacing:-.035em}.mark{display:grid;width:35px;height:35px;place-items:center;border-radius:11px;background:var(--green-dark);color:#fff;font-weight:850}.nav{display:flex;align-items:center;gap:23px;color:#5d6c63;font-size:.8rem;font-weight:700}.nav a{text-decoration:none}.nav a:hover{color:var(--green)}.nav .source{padding:9px 13px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+main{width:min(1160px,calc(100% - 40px));margin:auto}.hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(330px,.8fr);gap:clamp(30px,6vw,86px);align-items:center;padding:72px 0 63px}.eyebrow{display:flex;align-items:center;gap:9px;margin:0 0 16px;color:var(--green);font-size:.68rem;font-weight:850;letter-spacing:.14em;text-transform:uppercase}.eyebrow:before{width:8px;height:8px;border-radius:50%;background:#4da374;box-shadow:0 0 0 4px rgba(77,163,116,.12);content:""}h1{max-width:680px;margin:0;color:#1a2922;font-size:clamp(2.3rem,5.2vw,4.2rem);line-height:.98;letter-spacing:-.067em}.intro{max-width:640px;margin:19px 0 0;color:#5d6c62;font-size:clamp(1rem,1.4vw,1.12rem);line-height:1.72}.actions{display:flex;flex-wrap:wrap;gap:11px;margin-top:25px}.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:46px;padding:0 16px;border-radius:11px;text-decoration:none;font-size:.84rem;font-weight:780}.primary{background:var(--green);color:#fff;box-shadow:0 9px 20px rgba(40,91,70,.17)}.secondary{border:1px solid var(--line);background:var(--card)}
+.flow-card{position:relative;overflow:hidden;padding:20px;border:1px solid rgba(255,255,255,.12);border-radius:22px;background:var(--green-dark);color:#f7faf5;box-shadow:0 22px 48px rgba(24,55,41,.16)}.flow-card:after{position:absolute;right:-90px;top:-112px;width:280px;height:280px;border:1px solid rgba(255,255,255,.1);border-radius:50%;box-shadow:0 0 0 32px rgba(255,255,255,.025),0 0 0 64px rgba(255,255,255,.02);content:""}.flow-top{position:relative;display:flex;justify-content:space-between;color:#c2d5c6;font-size:.62rem;font-weight:850;letter-spacing:.13em}.flow{position:relative;display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:10px;margin:51px 0 40px}.node{min-height:93px;padding:13px 11px;border:1px solid rgba(255,255,255,.13);border-radius:13px;background:rgba(255,255,255,.055)}.node span{display:block;color:#b9cdbd;font-size:.58rem;font-weight:800;letter-spacing:.1em}.node strong{display:block;margin-top:9px;font-size:.87rem;line-height:1.25}.arrow{color:#90b69a;font-size:1rem}.flow-foot{position:relative;display:flex;justify-content:space-between;gap:12px;padding-top:13px;border-top:1px solid rgba(255,255,255,.13);color:#bad0be;font-size:.65rem}
+.section{padding:58px 0;border-top:1px solid rgba(28,41,37,.12)}.kicker{margin:0 0 10px;color:var(--green);font-size:.67rem;font-weight:850;letter-spacing:.14em;text-transform:uppercase}.heading{margin:0;font-size:clamp(1.8rem,3.4vw,2.7rem);line-height:1.06;letter-spacing:-.055em}.lead{max-width:690px;margin:13px 0 0;color:var(--muted);font-size:.94rem;line-height:1.7}
+.pack-shell{margin-top:24px;padding:20px;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 15px 38px rgba(29,43,34,.055)}.pack-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}.pack-head h3{margin:0;font-size:1.05rem;letter-spacing:-.025em}.pack-head p{margin:5px 0 0;color:var(--muted);font-size:.8rem}.badge{flex:0 0 auto;padding:6px 9px;border-radius:999px;background:var(--soft);color:var(--green);font-size:.61rem;font-weight:850;letter-spacing:.09em;text-transform:uppercase}.pack-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.85fr);gap:17px}.input-pane,.output-pane{min-width:0;padding:16px;border:1px solid #e7e9e2;border-radius:14px;background:#fbfbf7}.input-pane label,.output-pane label,.calc-card label{display:block;margin:10px 0 5px;color:#34463b;font-size:.76rem;font-weight:760}.input-pane textarea,.input-pane input,.output-pane textarea,.calc-card textarea{width:100%;padding:11px;border:1px solid #d9ded6;border-radius:9px;background:#fff;color:var(--ink);font:inherit;font-size:.84rem;outline:none}.input-pane textarea,.output-pane textarea,.calc-card textarea{resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.76rem;line-height:1.58}.input-pane textarea{min-height:190px}.output-pane textarea{min-height:104px}.input-pane input{min-height:42px}.input-pane input:focus,.input-pane textarea:focus,.output-pane textarea:focus,.calc-card textarea:focus{border-color:#4d9670;box-shadow:0 0 0 3px rgba(77,150,112,.13)}button{width:100%;min-height:43px;margin-top:12px;padding:10px 13px;border:0;border-radius:9px;background:var(--green);color:#fff;font:inherit;font-size:.82rem;font-weight:790;cursor:pointer}button:hover{filter:brightness(1.06)}button.secundario{border:1px solid #dce1d9;background:#eef1eb;color:#33463a}.hint{margin:10px 0 0;color:#758077;font-size:.72rem;line-height:1.55}#resultado{min-height:88px;margin-top:14px;padding:12px;border-radius:10px;background:#f0f3ed;color:#59685e;font-size:.79rem}#resultado:empty:before{display:block;padding:14px 5px;color:#7b877e;content:"Os detalhes do link e da compressão aparecem aqui."}#resultado .linha,#calc-resultado .linha{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #dfe5dc;font-size:.76rem}#resultado .linha:last-of-type,#calc-resultado .linha:last-of-type{border-bottom:0}#resultado strong,#calc-resultado strong{text-align:right}#resultado .ok{color:#18794e;font-weight:800}#resultado .erro{color:#b6473c;font-weight:800}#resultado .nota{color:#65736a;font-size:.74rem;line-height:1.5}#caixa-link{margin-top:14px;padding-top:13px;border-top:1px solid #e2e6df}#copiar{margin-top:8px}
+.read-card{margin-top:18px;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.read-card h3{margin:0 0 8px;font-size:1.05rem}.read-card .nota{margin:0 0 13px;color:var(--muted);font-size:.77rem}.read-card iframe{width:100%;height:420px;border:1px solid var(--line);border-radius:10px;background:#fff}.read-card pre{overflow:auto;padding:13px;border:1px solid var(--line);border-radius:10px;background:#f2f3ee;color:var(--ink);white-space:pre-wrap;word-break:break-word}
+.calc-card{display:grid;grid-template-columns:minmax(220px,.65fr) minmax(0,1.35fr);gap:24px;align-items:center;margin-top:24px;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.calc-card h3{margin:0;font-size:1.08rem;letter-spacing:-.025em}.calc-card .copy{margin:8px 0 0;color:var(--muted);font-size:.81rem;line-height:1.6}.calc-card textarea{min-height:108px}.calc-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}.calc-grid label{grid-column:1/-1;margin:0}.calc-grid button{margin-top:0}
+.features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;margin-top:24px}.feature{padding:18px;border:1px solid var(--line);border-radius:15px;background:var(--card)}.feature small{color:var(--green);font-size:.62rem;font-weight:850;letter-spacing:.12em}.feature h3{margin:20px 0 7px;font-size:.95rem;letter-spacing:-.02em}.feature p{margin:0;color:var(--muted);font-size:.78rem;line-height:1.6}
+.tube{display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr);gap:24px;align-items:start;margin-top:24px;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--green-dark);color:#f3f7f1}.tube .kicker{color:#a7d1b0}.tube h3{margin:0;font-size:1.35rem;line-height:1.1;letter-spacing:-.04em}.tube p{margin:0;color:#c8d6c9;font-size:.82rem;line-height:1.7}
+.start{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:20px;align-items:center;margin-top:24px;padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.start h3{margin:0 0 7px;font-size:1rem}.start p{margin:0;color:var(--muted);font-size:.8rem}.command{display:flex;align-items:center;gap:10px;padding:11px;border-radius:11px;background:#17211e;color:#eff5ed}.command code{min-width:0;overflow-wrap:anywhere;font:.75rem/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}.command a{flex:0 0 auto;color:#bce0c4;font-size:.72rem;font-weight:800;text-decoration:none}
+footer{display:flex;justify-content:space-between;gap:15px;margin-top:48px;padding:20px 0 28px;border-top:1px solid rgba(28,41,37,.12);color:#718077;font-size:.71rem;line-height:1.6}footer a{color:var(--green);font-weight:760;text-decoration:none}
+@media(max-width:800px){.hero{grid-template-columns:1fr;gap:30px;padding:54px 0}.flow-card{max-width:600px}.pack-grid,.calc-card,.tube,.start{grid-template-columns:1fr}.features{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.topbar,main{width:calc(100% - 30px)}.topbar{height:62px}.nav{gap:8px}.nav a:not(.source){display:none}.hero{padding:45px 0}.flow-card{padding:16px}.flow{gap:6px}.node{min-height:84px;padding:11px 8px}.node strong{font-size:.76rem}.section{padding:45px 0}.pack-shell{padding:13px}.pack-grid{gap:10px}.input-pane,.output-pane{padding:12px}.pack-head{display:block}.badge{display:inline-block;margin-top:10px}.features{grid-template-columns:1fr}.feature h3{margin-top:14px}.calc-card{padding:15px}.calc-grid{grid-template-columns:1fr}.calc-grid label{grid-column:auto}footer{display:block}footer span{display:block;margin-top:7px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<main>
-<span class="selo">Nim 2.4.4 · PocketWeb offline no navegador</span>
-<h1>FloppyURL-Nim — PocketWeb no navegador</h1>
-<p>A página inteira dentro do próprio link: cole um texto ou HTML, empacote
-com deflate no formato PocketWeb V2 do projeto
-(<code>v2;deflate;[1/1];hash;dados</code>) e receba um link copiável.
-Quem abre o link vê o conteúdo desempacotado na hora. Nada sai do seu
-aparelho e não há servidor no meio.</p>
-
-<section class="cartao" id="ferramenta">
-<h2>Empacotar no link</h2>
-<label for="entrada">Cole texto ou HTML</label>
-<textarea id="entrada" rows="9" spellcheck="false">&lt;h1&gt;Minha página de bolso&lt;/h1&gt;
+<header class="topbar"><a class="brand" href="#inicio"><span class="mark" aria-hidden="true">F</span><span>FloppyURL-Nim</span></a><nav class="nav" aria-label="Navegação principal"><a href="#ferramenta">Empacotar</a><a href="#recursos">Como funciona</a><a class="source" href="https://github.com/kbelludoo/FloppyURL-Nim" target="_blank" rel="noopener noreferrer">Código ↗</a></nav></header>
+<main id="inicio">
+<section class="hero">
+<div><p class="eyebrow">POCKETWEB V2 · NIM NO NAVEGADOR</p><h1>Uma página inteira.<br>Dentro do link.</h1><p class="intro">Cole texto ou HTML, comprima com deflate e gere um link que carrega o conteúdo no próprio fragmento. Ao abrir, a página desempacota tudo localmente, sem servidor no meio.</p><div class="actions"><a class="btn primary" href="#ferramenta">Criar um link pocket <span aria-hidden="true">↓</span></a><a class="btn secondary" href="https://github.com/kbelludoo/FloppyURL-Nim" target="_blank" rel="noopener noreferrer">Ver projeto ↗</a></div></div>
+<aside class="flow-card" aria-label="Fluxo do PocketWeb"><div class="flow-top"><span>FLUXO LOCAL</span><span>SEM SERVIDOR</span></div><div class="flow"><div class="node"><span>01 / ENTRADA</span><strong>Texto ou HTML</strong></div><span class="arrow" aria-hidden="true">→</span><div class="node"><span>02 / FORMATO</span><strong>Deflate + SHA-256</strong></div><span class="arrow" aria-hidden="true">→</span><div class="node"><span>03 / SAÍDA</span><strong>Link PocketWeb</strong></div></div><div class="flow-foot"><span>COMPRESSÃO E LEITURA</span><strong>NO SEU NAVEGADOR</strong></div></aside>
+</section>
+<section class="section"><p class="kicker">Experimente agora</p><h2 class="heading">Empacote e abra um link</h2><p class="lead">O conteúdo comprimido fica no fragmento do endereço. O navegador faz o empacotamento, confere o hash e mostra HTML em um quadro isolado.</p>
+<section class="pack-shell" id="ferramenta" aria-labelledby="pack-title"><div class="pack-head"><div><h3 id="pack-title">Criar um link PocketWeb</h3><p>Texto e HTML de até 1 MB, processados neste dispositivo.</p></div><span class="badge">local · sem upload</span></div>
+<div class="pack-grid"><div class="input-pane"><label for="entrada">Cole texto ou HTML</label><textarea id="entrada" rows="9" spellcheck="false">&lt;h1&gt;Minha página de bolso&lt;/h1&gt;
 &lt;p&gt;Este conteúdo vai inteiro dentro do link, comprimido com deflate.
-Quem abrir o link lê aqui mesmo, sem servidor guardando nada.&lt;/p&gt;</textarea>
-<button id="empacotar" type="button">Empacotar e gerar link pocket</button>
-<label for="url">Ou busque uma URL pública (se o site deixar)</label>
-<input id="url" type="url" inputmode="url" placeholder="https://exemplo.com/pagina">
-<button id="buscar" type="button" class="secundario">Buscar URL e preencher acima</button>
-<p class="nota">Muitos sites bloqueiam a busca direta do navegador (CORS).
-Se acontecer, a página avisa e é só colar o conteúdo.</p>
-<div id="resultado" aria-live="polite"></div>
-<div id="caixa-link" style="display:none">
-<label for="link-pocket">Seu link pocket (copie e mande para quem quiser)</label>
-<textarea id="link-pocket" rows="4" readonly spellcheck="false"></textarea>
-<button id="copiar" type="button" class="secundario">Copiar link</button>
+Quem abrir o link lê aqui mesmo, sem servidor guardando nada.&lt;/p&gt;</textarea><button id="empacotar" type="button">Empacotar e gerar link pocket</button>
+<label for="url">Buscar uma URL pública (se o site permitir)</label><input id="url" type="url" inputmode="url" placeholder="https://exemplo.com/pagina"><button id="buscar" type="button" class="secundario">Buscar URL e preencher o texto</button><p class="hint">Alguns sites bloqueiam essa busca por CORS. Se isso acontecer, copie o texto ou HTML e cole acima.</p></div>
+<div class="output-pane"><div class="pack-head"><div><h3>Resultado</h3><p>Estatísticas da compressão e link copiável.</p></div></div><div id="resultado" aria-live="polite"></div><div id="caixa-link" style="display:none"><label for="link-pocket">Seu link pocket</label><textarea id="link-pocket" rows="4" readonly spellcheck="false"></textarea><button id="copiar" type="button" class="secundario">Copiar link</button></div></div></div><noscript><p>Esta ferramenta precisa de JavaScript ligado no navegador.</p></noscript></section>
+<section class="read-card" id="leitura" style="display:none"><h3>Conteúdo desempacotado</h3><p class="nota" id="leitura-nota"></p><iframe id="quadro" sandbox="" title="Conteúdo empacotado, isolado e sem scripts" style="display:none"></iframe><pre id="leitura-texto" style="display:none"></pre><details><summary>Ver o conteúdo bruto</summary><pre id="leitura-bruto"></pre></details></section>
+</section>
+<section class="section" id="recursos"><p class="kicker">O que está por trás</p><h2 class="heading">Comprimir, verificar e mostrar.</h2><div class="features">
+<article class="feature"><small>01 / POCKETWEB V2</small><h3>Formato no fragmento do link</h3><p>Deflate cru, codificação Base64URL e SHA-256 de integridade. O link pode ser copiado e compartilhado sem guardar o conteúdo em um serviço intermediário.</p></article>
+<article class="feature"><small>02 / LEITURA ISOLADA</small><h3>HTML em sandbox</h3><p>O conteúdo HTML abre em um iframe sem scripts. Texto simples aparece como texto, sem ser executado como página.</p></article>
+<article class="feature"><small>03 / MINIATURIZAÇÃO</small><h3>Compare antes e depois</h3><p>Reduza espaços e linhas repetidos e veja o tamanho em bytes antes de empacotar o conteúdo.</p></article>
 </div>
-<noscript><p>Esta ferramenta precisa de JavaScript ligado no navegador.</p></noscript>
+<div class="calc-card"><div><p class="kicker">FERRAMENTA SECUNDÁRIA</p><h3>Miniaturização de texto</h3><p class="copy">Uma estimativa simples de quanto espaço em branco pode ser removido do conteúdo colado.</p></div><div class="calc-grid"><label for="calc-entrada">Texto ou HTML</label><textarea id="calc-entrada" rows="5" spellcheck="false">&lt;div&gt;   Muito   espaço    e   marcação   para   pouco   conteúdo   útil.   &lt;/div&gt;</textarea><button id="calc-botao" type="button" class="secundario">Miniaturizar</button><div id="calc-resultado" aria-live="polite"></div></div></div>
+<div class="tube"><div><p class="kicker">RECURSO DO SERVIDOR</p><h3>PocketTube: imagens e áudio com menor tráfego</h3></div><p>Na rota /tube do servidor, a interface busca vídeos, mostra imagens de prévia e reproduz o áudio econômico ao selecionar um item. A extração depende do yt-dlp e pode ser bloqueada pela origem; nesse caso, o projeto oferece o player oficial como reserva. Consulte o README para limites, medidas e configuração do servidor.</p></div>
+<div class="start"><div><h3>Rodar o projeto no seu computador</h3><p>O site usa uma versão de navegador do packager. O servidor e os demais recursos estão no repositório.</p></div><div class="command"><code>git clone https://github.com/kbelludoo/FloppyURL-Nim</code><a href="https://github.com/kbelludoo/FloppyURL-Nim#quick-start" target="_blank" rel="noopener noreferrer">Quick start ↗</a></div></div>
+<p class="lead"><a href="legado.html">Abrir a página anterior preservada</a> · <a href="https://github.com/kbelludoo/FloppyURL-Nim/blob/main/docs/fonte/pocket.nim" target="_blank" rel="noopener noreferrer">Ver fonte Nim desta ferramenta ↗</a></p>
+<footer><span>Feito em Nim e compilado para JavaScript · compressão e leitura locais</span><span><a href="https://github.com/kbelludoo/FloppyURL-Nim">Repositório</a> · <a href="https://github.com/kbelludoo/FloppyURL-Nim/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a></span></footer>
 </section>
-
-<section class="cartao" id="leitura" style="display:none">
-<h2>Conteúdo desempacotado</h2>
-<p class="nota" id="leitura-nota"></p>
-<iframe id="quadro" sandbox="" title="Conteúdo empacotado, isolado e sem scripts" style="display:none"></iframe>
-<pre id="leitura-texto" style="display:none"></pre>
-<details><summary>Ver o conteúdo bruto</summary><pre id="leitura-bruto"></pre></details>
-</section>
-
-<section class="cartao">
-<h2>Calculadora de miniaturização</h2>
-<p class="nota">A ferramenta anterior continua aqui: quanto economiza tirar
-o excesso de espaço do texto.</p>
-<label for="calc-entrada">Cole texto ou HTML</label>
-<textarea id="calc-entrada" rows="5" spellcheck="false">&lt;div&gt;   Muito   espaço    e   marcação   para   pouco   conteúdo   útil.   &lt;/div&gt;</textarea>
-<button id="calc-botao" type="button" class="secundario">Miniaturizar</button>
-<div id="calc-resultado" aria-live="polite"></div>
-</section>
-
-<section class="cartao"><h2>Página anterior preservada</h2>
-<p>A página que já estava no ar continua aqui, sem apagar nada:
-<a href="legado.html">abrir a página anterior de FloppyURL-Nim</a>.</p></section>
-
-<section class="cartao">
-<h2>PocketTube: YouTube só por fotos + áudio</h2>
-<p>Dentro do Floppy rodando no seu servidor, a tela <strong>/tube</strong>
-busca vídeos, mostra só as fotos (uns 12 KB cada) e, ao clicar, toca só o
-áudio econômico (uns 375 KB por minuto), sem baixar o vídeo. Medido:
-20 resultados + 10 minutos ouvindo ≈ 4 MB, contra 29–71 MB do vídeo normal.
-A extração usa o yt-dlp (ferramenta externa leve, 3,1 MB, só roda no clique)
-atrás do Floppy em Nim; uso pessoal pelo seu link, nunca serviço público.
-Limite honesto: o YouTube pode barrar a extração pelo IP do servidor
-(login anti-robô); nesse caso a tela avisa e oferece o player oficial
-como reserva, que baixa o vídeo junto.</p>
-</section>
-
-<section class="cartao">
-<h2>Usar o programa de verdade</h2>
-<pre>git clone https://github.com/kbelludoo/FloppyURL-Nim</pre>
-<p>Repositório: <a href="https://github.com/kbelludoo/FloppyURL-Nim">github.com/kbelludoo/FloppyURL-Nim</a></p>
-</section>
-
-<footer>Feito em Nim puro compilado para JavaScript
-(<a href="fonte/pocket.nim">fonte pocket.nim</a>). Empacotar e
-desempacotar acontecem no seu navegador: não loga em conta, não guarda
-token, não controla servidor e o conteúdo empacotado nunca roda script
-nesta página. Nim 2.4.4.</footer>
 </main>
 <script src="pocket.js"></script>
-</body>
-</html>
+</body></html>
