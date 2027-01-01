@@ -103,6 +103,132 @@ class ReaderTests(unittest.TestCase):
         self.assertIn("Visible", data["text"])
         self.assertNotIn("not closed", data["text"])
 
+    def test_json_preserves_numeric_lexemes_and_links(self):
+        raw = '{"value":9007199254740993,"ratio":0.000000001,"url":"https://example.invalid/docs","template":"https://example.invalid/{id}"}'
+        rc, data, _ = invoke(request(raw, content_type="application/json"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["format"], "json")
+        self.assertEqual(data["text"], raw)
+        self.assertEqual(data["links"], [{"url":"https://example.invalid/docs","label":""}])
+        self.assertNotEqual(invoke(request("{invalid",content_type="application/json"))[0],0)
+
+    def test_csv_preserves_quoted_multiline_records(self):
+        raw = 'name,value,url\n"one, two","line1\nline2",https://example.invalid/test\n'
+        rc, data, _ = invoke(request(raw, content_type="text/csv"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["format"], "csv")
+        self.assertEqual(data["text"], raw)
+        self.assertEqual(data["format_metadata"]["rows"], 2)
+        self.assertEqual(data["format_metadata"]["first_row_columns"], 3)
+        self.assertTrue(data["format_metadata"]["consistent_columns"])
+        self.assertEqual(data["links"][0]["url"], "https://example.invalid/test")
+
+    def test_xml_and_rss_without_entities(self):
+        raw = '<rss><channel><item><title>ação</title><link>https://example.invalid/news?a=1&amp;b=2</link></item></channel></rss>'
+        rc, data, _ = invoke(request(raw, content_type="application/rss+xml"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["format"], "xml")
+        self.assertEqual(data["text"], raw)
+        self.assertEqual(data["format_metadata"]["feed_items"], 1)
+        self.assertEqual(data["links"][0]["url"], "https://example.invalid/news?a=1&b=2")
+        for bad in ['<root><broken></root>', '<!DOCTYPE root [<!ENTITY x SYSTEM "https://example.invalid/entity">]><root>&x;</root>']:
+            self.assertNotEqual(invoke(request(bad, content_type="application/xml"))[0],0)
+
+    def test_markdown_and_text_public_link_candidates(self):
+        raw = '[manual](../manual)\nhttps://example.invalid/news.\n    preserve indent\n'
+        rc, data, _ = invoke(request(raw, content_type="text/markdown"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["text"], raw)
+        self.assertEqual({x["url"] for x in data["links"]},
+                         {"https://example.invalid/manual","https://example.invalid/news"})
+
+    def test_links_inside_pre_preserve_text(self):
+        raw = '<pre>  Section <a href="#s">3</a>\nNext line</pre>'
+        rc, data, _ = invoke(request(raw))
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["pre_blocks"], ["  Section 3\nNext line"])
+        self.assertEqual(data["links"], [{"url":BASE+"#s","label":"3"}])
+
+    def test_binary_dispatch_and_extracted_text_provenance(self):
+        for mime, handler in [("application/pdf","document_extractor"),("image/png","image_viewer"),("video/mp4","media_viewer"),("audio/wav","media_viewer")]:
+            rc, data, _ = invoke(request("",content_type=mime))
+            self.assertNotEqual(rc, 0)
+            self.assertEqual(data["requires_handler"], handler)
+        rc, data, _ = invoke(request("Extracted page",content_type="text/plain",original_content_type="application/pdf"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["original_content_type"], "application/pdf")
+        self.assertEqual(data["source_sha256"],hashlib.sha256(b"Extracted page").hexdigest())
+        self.assertEqual(data["text"],"Extracted page")
+
+    def test_navigation_view_omits_large_feed_body(self):
+        raw = '<rss><channel><item><title>Topic</title><link>https://example.invalid/item</link><pubDate>2027</pubDate><description>' + 'x'*10000 + '</description></item></channel></rss>'
+        rc, data, _ = invoke(request(raw, content_type="application/rss+xml",view="navigation"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(data["text"], "")
+        self.assertTrue(data["text_truncated"])
+        self.assertEqual(data["format_metadata"]["feed_index"],
+                         [{"title":"Topic","url":"https://example.invalid/item","date":"2027"}])
+        self.assertEqual(data["source_sha256"],hashlib.sha256(raw.encode()).hexdigest())
+        rc, data, _ = invoke(request("é"*4095+"abc"+"é",content_type="text/plain",view="navigation"))
+        self.assertEqual(rc,0)
+        self.assertLessEqual(len(data["text"].encode()),8192)
+        self.assertTrue(data["text_truncated"])
+        self.assertEqual(data["view"],"navigation")
+        self.assertNotEqual(invoke(request(view="unknown"))[0],0)
+
+    def test_answer_evidence_offsets_and_no_invention(self):
+        raw = """<html><body><p>Overview and unrelated news.</p>
+        <p>Taxa de latência p99: 17 ms. Capacidade de memória: 8 GB.</p>
+        <p>Other data about navigation.</p>
+        <a href="/benchmarks">Benchmarks de latência p99</a>
+        <a href="/news">News</a></body></html>"""
+        rc, full, _ = invoke(request(raw))
+        self.assertEqual(rc, 0)
+        rc, data, _ = invoke(request(raw,view="answer",query="Qual a latencia p99?"))
+        self.assertEqual(rc,0)
+        self.assertTrue(data["evidence_found"])
+        self.assertFalse(data["answer_generated"])
+        self.assertIn("17 ms",data["evidence"][0]["text"])
+        self.assertEqual(data["next_paths"][0]["path"],"/benchmarks")
+        extracted=full["text"].encode()
+        self.assertEqual(data["extracted_text_sha256"],hashlib.sha256(extracted).hexdigest())
+        for evidence in data["evidence"]:
+            self.assertEqual(extracted[evidence["start_byte"]:evidence["end_byte"]].decode(),evidence["text"])
+        rc, d, _ = invoke(request(raw,view="answer",query="quantum teleportation"))
+        self.assertEqual(rc,0)
+        self.assertFalse(d["evidence_found"])
+        self.assertEqual(d["evidence"],[])
+        self.assertNotEqual(invoke(request(raw,view="answer",query="a e o"))[0],0)
+
+    def test_public_paths_not_script_execution_or_form_submission(self):
+        raw = """<html><head><link rel="alternate" href="/feed.xml">
+        <link rel="canonical" href="/guide"><script src="/app.js">fetch("/hidden")</script>
+        </head><body><a href="/manual">Manual</a><form method="POST" action="/submit">
+        <input value="SECRET_SYNTHETIC"></form><img src="/logo.png" alt="Logo">
+        <iframe src="/frame"></iframe><script>var privatePath="/hidden2";</script>
+        <script src="http://localhost/private">x</script></body></html>"""
+        rc, data, _ = invoke(request(raw,view="navigation"))
+        self.assertEqual(rc,0)
+        paths={x["path"]:x for x in data["declared_paths"]}
+        self.assertEqual(paths["/app.js"]["kind"],"script_resource")
+        self.assertEqual(paths["/feed.xml"]["kind"],"document_relation")
+        self.assertEqual(paths["/submit"]["method"],"POST")
+        self.assertEqual(paths["/frame"]["kind"],"frame_resource")
+        self.assertTrue(all(not x["follow_automatically"] for x in paths.values()))
+        self.assertNotIn("/hidden",json.dumps(data))
+        self.assertNotIn("SECRET_SYNTHETIC",json.dumps(data))
+        self.assertNotIn("/private",paths)
+        rc, answer, _ = invoke(request(raw,view="answer",query="feed manual"))
+        self.assertEqual(rc,0)
+        self.assertIn("/feed.xml",{x["path"] for x in answer["next_paths"]})
+        self.assertNotIn("/submit",{x["path"] for x in answer["next_paths"]})
+        self.assertNotIn("/app.js",{x["path"] for x in answer["next_paths"]})
+        rc, paths, _ = invoke(request(raw,view="answer",query="javascript script"))
+        self.assertEqual(rc,0)
+        self.assertFalse(paths["evidence_found"])
+        self.assertIn("/app.js",{x["path"] for x in paths["resource_paths"]})
+        self.assertNotIn("hidden2",json.dumps(paths))
+
     def test_limits_and_malformed(self):
         for req in [request("x"*(1024*1024+1)), request(content_type="application/octet-stream"),
                     request(http_status="200"), {"url":BASE}]:

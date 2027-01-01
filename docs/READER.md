@@ -73,3 +73,66 @@ proteções de DNS/SSRF. Se a resolução falhar, não é permitido contorná-la
 Para navegar com este modo: busque/abra por ferramenta autorizada, entregue
 o snapshot ao leitor, selecione um link público relevante e faça nova
 aquisição autorizada. Em páginas dinâmicas, use o navegador completo.
+
+## Formatos e modo de navegação
+
+Além do HTML/XHTML e texto simples, o leitor aceita Markdown (tipo
+`text/markdown` ou URL .md com texto), JSON (incluindo tipos +json),
+CSV e XML/RSS/Atom. O modo completo preserva a representação textual
+desses formatos byte a byte, incluindo números JSON e aspas/linhas CSV.
+Valida parsing e extrai candidatos públicos de URL sem segui-los.
+Para XML, recusa declarações DTD/ENTITY; não busca estilosheets, schemas
+ou recursos externos. Links dentro de blocos HTML preformatados também
+são registrados, sem mudar o conteúdo exato de `pre_blocks`.
+
+Para triagem de uma página, API ou feed grande, use `"view":"navigation"`
+na entrada. O retorno inclui procedência, hash, links (máximo 128 na
+triagem), título e metadados do formato: chaves JSON, número de linhas
+CSV e cabeçalho quando explicitamente informado, ou índice RSS/Atom
+(título, URL e data, máximo 100 itens). Para HTML/texto, o preview
+preserva UTF-8 até 8 KiB. Para JSON/CSV/XML, o corpo completo é omitido;
+`text_truncated` e os contadores tornam a omissão explícita. O modo
+`full` (padrão) recupera o conteúdo completo **do snapshot original**,
+não de uma reconstrução a partir do índice. Links de texto/Markdown
+são candidatos heurísticos, não validação de todos os links da página.
+
+Binários não são convertidos em texto por este processo. O campo
+`requires_handler` indica `document_extractor` para PDF,
+`image_viewer` para imagens e `media_viewer` para áudio/vídeo. Se uma
+ferramenta autorizada extrair texto/descrição, envie essa representação
+como `text/plain` e informe `original_content_type` com o tipo original.
+`source_sha256` representa exclusivamente os bytes da representação
+recebida; não é um hash do arquivo binário original. Não se deve afirmar
+que a descrição é uma reconstrução integral da imagem, PDF ou mídia.
+Páginas que exigem JavaScript, formulários, login ou estado visual
+continuam exigindo um navegador/conector adequado.
+
+## Modo de evidências para agentes (sem JavaScript)
+
+Para uma pergunta específica, envie `"view":"answer"` e
+`"query":"Qual a latência p99?"` com o mesmo snapshot. O leitor separa
+o texto em trechos, normaliza termos (inclusive acentos), ignora palavras
+de ligação comuns em português/inglês e ranqueia lexicalmente pela
+cobertura e raridade dos termos. Retorna **até quatro trechos**, com
+limite menor em páginas curtas, offsets em bytes UTF-8 do texto extraído,
+hash do snapshot e hash do texto extraído. Não gera resposta factual nem
+afirma que todos os fatos da pergunta estão presentes. Se não houver
+termo relevante, `evidence_found=false`; mesmo quando verdadeiro,
+o agente deve julgar a suficiência das evidências.
+
+`next_paths` prioriza URLs públicas explicitamente encontradas, com
+caminho, rótulo e tipo. `declared_paths` no modo full/navigation inclui
+as declarações HTML visíveis (canonical/alternate/next/prev/sitemap,
+src de recursos e action de formulários, sem seus valores), e
+`resource_paths` no modo answer mostra recursos declarados relevantes.
+URLs de formulário ou recursos não são links de navegação recomendados,
+não são acionados, e scripts não são interpretados nem executados.
+Não inventa endpoints, não inspeciona tráfego privado e não segue
+automaticamente nenhuma URL; a próxima aquisição deve ser autorizada.
+
+É um seletor de evidências, não um modelo semântico. Termos sinônimos,
+questões multilingues, fatos implícitos e JS-only exigem fontes
+adicionais; se a evidência for insuficiente, use o modo full ou o
+mecanismo de busca permitido. Em documentos pequenos, a estrutura JSON
+pode custar mais tokens que o texto limpo; escolha o modo full quando
+isso favorecer qualidade e economia.
