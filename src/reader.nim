@@ -3,6 +3,7 @@
 import std/[htmlparser, xmltree, streams, strutils, uri, json, sets, unicode,
             strtabs, parsecsv, xmlparser]
 import sha256
+import agent_reader
 
 const
   ReaderMaxBody* = 1024 * 1024
@@ -14,9 +15,9 @@ type
   UrlAllowed* = proc(url: string): bool {.closure.}
   ReaderState = object
     text: string
-    links, preBlocks, tables: JsonNode
+    links, preBlocks, tables, declared: JsonNode
     seen: HashSet[string]
-    linkLimit, baseIgnored: bool
+    linkLimit, baseIgnored, declaredLimit: bool
     skippedInputs: int
 
 proc readerError*(message: string): JsonNode =
@@ -93,6 +94,38 @@ proc addReaderLink(st: var ReaderState, href, label, base: string,
     st.seen.incl(link)
     st.links.add(%*{"url": link, "label": strutils.strip(label)})
   else: st.linkLimit = true
+
+proc collectDeclared(n: XmlNode, st: var ReaderState, base: string,
+                     allowed: UrlAllowed) =
+  if n.isNil or n.kind != xnElement or n.hidden: return
+  let tag = n.tag
+  var kind, href, rel, methodName: string
+  case tag
+  of "link":
+    rel = n.attrCI("rel").toLowerAscii
+    href = n.attrCI("href")
+    if rel in ["canonical", "alternate", "next", "prev", "previous", "sitemap", "search"]:
+      kind = "document_relation"
+    else: kind = "resource"
+  of "script": kind = "script_resource"; href = n.attrCI("src")
+  of "iframe": kind = "frame_resource"; href = n.attrCI("src")
+  of "img", "source", "audio", "video": kind = "media_resource"; href = n.attrCI("src")
+  of "form":
+    kind = "form_path"
+    href = n.attrCI("action")
+    methodName = n.attrCI("method").toUpperAscii
+    if methodName.len == 0: methodName = "GET"
+  else: discard
+  if kind.len > 0 and href.len > 0:
+    let link = resolveLink(href, base, allowed)
+    if link.len > 0:
+      if st.declared.len < 128:
+        st.declared.add(%*{"kind":kind,"url":link,"path":parseUri(link).path,
+          "rel":rel,"method":methodName,"label":n.attrCI("title"),
+          "follow_automatically":false})
+      else: st.declaredLimit = true
+  if tag in ["script", "style", "template", "iframe", "textarea"]: return
+  for child in n: collectDeclared(child, st, base, allowed)
 
 proc collectPreLinks(n: XmlNode, st: var ReaderState, base: string,
                      allowed: UrlAllowed) =
@@ -205,6 +238,9 @@ proc prepareHtml(s: string, incomplete: var bool): string =
       break
     if name in RawOmitted:
       if name == "textarea": result.add "<textarea></textarea>"
+      if name in ["script", "iframe"]:
+        result.add s[i .. ending]
+        result.add "</" & name & ">"
       let needle = "</" & name
       var stop = lower.find(needle, ending + 1)
       while stop >= 0:
@@ -357,8 +393,15 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
   let view = if input.hasKey("view") and input["view"].kind == JString:
                input["view"].getStr else: "full"
   if (input.hasKey("view") and input["view"].kind != JString) or
-      view notin ["full", "navigation"]:
-    return readerError("view must be full or navigation")
+      view notin ["full", "navigation", "answer"]:
+    return readerError("view must be full, navigation or answer")
+  var query = ""
+  if view == "answer":
+    if not input.hasKey("query") or input["query"].kind != JString:
+      return readerError("answer view requires a query")
+    query = input["query"].getStr
+    if queryTerms(query).len == 0:
+      return readerError("query must contain 1–24 searchable terms, maximum 256 bytes")
   let url = input["url"].getStr
   let body = input["body"].getStr
   if url.len > MaxReaderUrl or not allowed(url):
@@ -391,7 +434,7 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       return readerError("original_content_type requires a text representation")
     upstream = %input["original_content_type"].getStr
   var st = ReaderState(links: newJArray(), preBlocks: newJArray(),
-    tables: newJArray(), seen: initHashSet[string]())
+    tables: newJArray(), declared: newJArray(), seen: initHashSet[string]())
   var title = ""
   var errors: seq[string]
   var incomplete = false
@@ -478,6 +521,7 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       let candidate = resolveLink(bases[0].attrCI("href"), url, allowed)
       if candidate.len > 0: linkBase = candidate
       else: st.baseIgnored = true
+    collectDeclared(doc, st, linkBase, allowed)
     let bodies = doc.findAll("body")
     if bodies.len > 0: walk(bodies[0], st, linkBase, allowed)
     else: walk(doc, st, linkBase, allowed)
@@ -497,6 +541,19 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       linkOut = newJArray()
       for i in 0 ..< 128: linkOut.add(st.links[i])
       st.linkLimit = true
+  if view == "answer":
+    let ranked = rankEvidence(st.text, query)
+    return %*{"schema":"floppy.answer.v1","ok":true,"fetch_performed":false,
+      "source_url":url,"http_status":httpStatus,"content_type":mime,
+      "source_bytes":body.len,"source_sha256":computeSHA256(body),
+      "extracted_text_sha256":computeSHA256(st.text),"title":title,
+      "parser_error_count":errors.len,"preprocess_incomplete":incomplete,
+      "links_truncated":st.linkLimit,"declared_paths_truncated":st.declaredLimit,
+      "query_terms":ranked["query_terms"],"evidence_found":ranked["evidence_found"],
+      "evidence":ranked["evidence"],"next_paths":rankPaths(st.links,st.declared,query),
+      "resource_paths":resourcePaths(st.declared,query),
+      "declared_path_count":st.declared.len,"view":"answer",
+      "answer_generated":false,"offsets":"extracted text, UTF-8 bytes [start,end)"}
   %*{"schema": "floppy.reader.v1", "ok": true, "fetch_performed": false,
     "source_url": url, "http_status": httpStatus, "content_type": mime,
     "format": format, "original_content_type": upstream, "format_metadata": metadata,
@@ -505,6 +562,7 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
     "parser_error_count": errors.len, "preprocess_incomplete": incomplete,
     "links_truncated": st.linkLimit, "omitted_input_controls": st.skippedInputs,
     "view": view, "text_truncated": preview != st.text,
+    "declared_paths": st.declared, "declared_paths_truncated": st.declaredLimit,
     "pre_count": st.preBlocks.len, "table_count": st.tables.len,
     "text": preview, "links": linkOut, "pre_blocks": preOut,
     "tables": tablesOut}

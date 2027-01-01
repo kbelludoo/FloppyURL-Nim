@@ -176,6 +176,59 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(data["view"],"navigation")
         self.assertNotEqual(invoke(request(view="unknown"))[0],0)
 
+    def test_answer_evidence_offsets_and_no_invention(self):
+        raw = """<html><body><p>Overview and unrelated news.</p>
+        <p>Taxa de latência p99: 17 ms. Capacidade de memória: 8 GB.</p>
+        <p>Other data about navigation.</p>
+        <a href="/benchmarks">Benchmarks de latência p99</a>
+        <a href="/news">News</a></body></html>"""
+        rc, full, _ = invoke(request(raw))
+        self.assertEqual(rc, 0)
+        rc, data, _ = invoke(request(raw,view="answer",query="Qual a latencia p99?"))
+        self.assertEqual(rc,0)
+        self.assertTrue(data["evidence_found"])
+        self.assertFalse(data["answer_generated"])
+        self.assertIn("17 ms",data["evidence"][0]["text"])
+        self.assertEqual(data["next_paths"][0]["path"],"/benchmarks")
+        extracted=full["text"].encode()
+        self.assertEqual(data["extracted_text_sha256"],hashlib.sha256(extracted).hexdigest())
+        for evidence in data["evidence"]:
+            self.assertEqual(extracted[evidence["start_byte"]:evidence["end_byte"]].decode(),evidence["text"])
+        rc, d, _ = invoke(request(raw,view="answer",query="quantum teleportation"))
+        self.assertEqual(rc,0)
+        self.assertFalse(d["evidence_found"])
+        self.assertEqual(d["evidence"],[])
+        self.assertNotEqual(invoke(request(raw,view="answer",query="a e o"))[0],0)
+
+    def test_public_paths_not_script_execution_or_form_submission(self):
+        raw = """<html><head><link rel="alternate" href="/feed.xml">
+        <link rel="canonical" href="/guide"><script src="/app.js">fetch("/hidden")</script>
+        </head><body><a href="/manual">Manual</a><form method="POST" action="/submit">
+        <input value="SECRET_SYNTHETIC"></form><img src="/logo.png" alt="Logo">
+        <iframe src="/frame"></iframe><script>var privatePath="/hidden2";</script>
+        <script src="http://localhost/private">x</script></body></html>"""
+        rc, data, _ = invoke(request(raw,view="navigation"))
+        self.assertEqual(rc,0)
+        paths={x["path"]:x for x in data["declared_paths"]}
+        self.assertEqual(paths["/app.js"]["kind"],"script_resource")
+        self.assertEqual(paths["/feed.xml"]["kind"],"document_relation")
+        self.assertEqual(paths["/submit"]["method"],"POST")
+        self.assertEqual(paths["/frame"]["kind"],"frame_resource")
+        self.assertTrue(all(not x["follow_automatically"] for x in paths.values()))
+        self.assertNotIn("/hidden",json.dumps(data))
+        self.assertNotIn("SECRET_SYNTHETIC",json.dumps(data))
+        self.assertNotIn("/private",paths)
+        rc, answer, _ = invoke(request(raw,view="answer",query="feed manual"))
+        self.assertEqual(rc,0)
+        self.assertIn("/feed.xml",{x["path"] for x in answer["next_paths"]})
+        self.assertNotIn("/submit",{x["path"] for x in answer["next_paths"]})
+        self.assertNotIn("/app.js",{x["path"] for x in answer["next_paths"]})
+        rc, paths, _ = invoke(request(raw,view="answer",query="javascript script"))
+        self.assertEqual(rc,0)
+        self.assertFalse(paths["evidence_found"])
+        self.assertIn("/app.js",{x["path"] for x in paths["resource_paths"]})
+        self.assertNotIn("hidden2",json.dumps(paths))
+
     def test_limits_and_malformed(self):
         for req in [request("x"*(1024*1024+1)), request(content_type="application/octet-stream"),
                     request(http_status="200"), {"url":BASE}]:

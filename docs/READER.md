@@ -106,3 +106,33 @@ recebida; não é um hash do arquivo binário original. Não se deve afirmar
 que a descrição é uma reconstrução integral da imagem, PDF ou mídia.
 Páginas que exigem JavaScript, formulários, login ou estado visual
 continuam exigindo um navegador/conector adequado.
+
+## Modo de evidências para agentes (sem JavaScript)
+
+Para uma pergunta específica, envie `"view":"answer"` e
+`"query":"Qual a latência p99?"` com o mesmo snapshot. O leitor separa
+o texto em trechos, normaliza termos (inclusive acentos), ignora palavras
+de ligação comuns em português/inglês e ranqueia lexicalmente pela
+cobertura e raridade dos termos. Retorna **até quatro trechos**, com
+limite menor em páginas curtas, offsets em bytes UTF-8 do texto extraído,
+hash do snapshot e hash do texto extraído. Não gera resposta factual nem
+afirma que todos os fatos da pergunta estão presentes. Se não houver
+termo relevante, `evidence_found=false`; mesmo quando verdadeiro,
+o agente deve julgar a suficiência das evidências.
+
+`next_paths` prioriza URLs públicas explicitamente encontradas, com
+caminho, rótulo e tipo. `declared_paths` no modo full/navigation inclui
+as declarações HTML visíveis (canonical/alternate/next/prev/sitemap,
+src de recursos e action de formulários, sem seus valores), e
+`resource_paths` no modo answer mostra recursos declarados relevantes.
+URLs de formulário ou recursos não são links de navegação recomendados,
+não são acionados, e scripts não são interpretados nem executados.
+Não inventa endpoints, não inspeciona tráfego privado e não segue
+automaticamente nenhuma URL; a próxima aquisição deve ser autorizada.
+
+É um seletor de evidências, não um modelo semântico. Termos sinônimos,
+questões multilingues, fatos implícitos e JS-only exigem fontes
+adicionais; se a evidência for insuficiente, use o modo full ou o
+mecanismo de busca permitido. Em documentos pequenos, a estrutura JSON
+pode custar mais tokens que o texto limpo; escolha o modo full quando
+isso favorecer qualidade e economia.
