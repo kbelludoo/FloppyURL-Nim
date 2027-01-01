@@ -85,6 +85,20 @@ proc scanNumbers(s: string): seq[NumericLexeme] =
       if s[i] in {'0'..'9'}:
         inc i
       elif i+1 < s.len and s[i] in {'.',','} and s[i+1] in {'0'..'9'}:
+        if s[i] == ',' and dots >= 1:
+          # A comma after a dotted number is a cell delimiter, not a
+          # decimal comma, when a version is already complete (2.4.4,12)
+          # or the next cell is another dotted number (0.247,12.8).
+          # Decimal comma (247,0) and thousands (1.299,90) keep working:
+          # there the digits after the comma do not contain a dot, and
+          # a thousands group has exactly three digits before the comma
+          # with no dot after it.
+          var k = i + 1
+          while k < s.len and s[k] in {'0'..'9'}: inc k
+          let nextCellDotted = k+1 < s.len and s[k] == '.' and
+            s[k+1] in {'0'..'9'}
+          if dots >= 2 or nextCellDotted:
+            break
         inc separators
         if s[i] == '.': inc dots
         inc i

@@ -291,6 +291,33 @@ class ReaderTests(unittest.TestCase):
         self.assertTrue(d["evidence_found"])
         self.assertEqual(d["query_literals"],["10 GB"])
 
+    def test_csv_version_and_decimal_cells(self):
+        # A comma after a dotted number is the CSV delimiter, not part
+        # of the literal: version and decimal cells stay exact.
+        csv_raw = "versao,latencia_ms,memoria_mb\n2.4.2,247.0,18.5\n2.4.4,0.247,12.8\n"
+        rc, d, _ = invoke(request(csv_raw, content_type="text/csv",
+                                  view="answer", query="2.4.4 memoria_mb"))
+        self.assertEqual(rc, 0)
+        self.assertTrue(d["evidence_found"])
+        self.assertEqual(d["exact_status"], "matched_in_evidence")
+        self.assertIn("2.4.4,0.247,12.8", d["evidence"][0]["text"])
+        for q in ["0.247", "12.8"]:
+            rc, d, _ = invoke(request(csv_raw, content_type="text/csv",
+                                      view="answer", query=q))
+            self.assertEqual(rc, 0)
+            self.assertTrue(d["evidence_found"], q)
+        # Decimal comma and thousands separator keep working.
+        raw = "<p>Latência 247,0 ms e preço 1.299,90.</p>"
+        for q in ["latência 247,0 ms", "preço 1.299,90"]:
+            rc, d, _ = invoke(request(raw, view="answer", query=q))
+            self.assertEqual(rc, 0)
+            self.assertTrue(d["evidence_found"], q)
+        # A version absent from the CSV is still refused.
+        rc, d, _ = invoke(request(csv_raw, content_type="text/csv",
+                                  view="answer", query="2.4.8 memoria_mb"))
+        self.assertEqual(rc, 0)
+        self.assertFalse(d["evidence_found"])
+
     def test_limits_and_malformed(self):
         for req in [request("x"*(1024*1024+1)), request(content_type="application/octet-stream"),
                     request(http_status="200"), {"url":BASE}]:
