@@ -53,10 +53,76 @@ check("boot_url pocket v2", pack.boot_url.startsWith(
 check("comprimido menor que original", pack.compressed_bytes < pack.original_bytes)
 check("ui de busca embutida", "Buscar e navegar com economia" in PocketBuscaHtml)
 check("ui chama /search e /pack da mesma origem",
-  "/search?q=" in PocketBuscaHtml and "/pack?url=" in PocketBuscaHtml)
+  "'/search?'" in PocketBuscaHtml and "/pack?url=" in PocketBuscaHtml)
 check("ui sem servico de terceiro",
   "jina" notin PocketBuscaHtml and "allorigins" notin PocketBuscaHtml and
   "corsproxy" notin PocketBuscaHtml)
+
+# --- pais/idioma da busca ---
+let (okPadrao, locPadrao, _) = parseLocaleBusca("", "")
+check("locale padrao br/pt-BR nao explicito",
+  okPadrao and locPadrao.pais == "br" and locPadrao.idioma == "pt-BR" and
+  not locPadrao.explicito)
+let (okUs, locUs, _) = parseLocaleBusca("US", "en-us")
+check("locale us/en-US normalizado",
+  okUs and locUs.pais == "us" and locUs.idioma == "en-US" and
+  locUs.explicito)
+let (okSoPais, locSoPais, _) = parseLocaleBusca("pt", "")
+check("so pais deriva idioma", okSoPais and locSoPais.idioma == "pt-PT")
+let (okSoIdioma, locSoIdioma, _) = parseLocaleBusca("", "es-MX")
+check("so idioma deriva pais", okSoIdioma and locSoIdioma.pais == "mx")
+check("pais invalido recusado", not parseLocaleBusca("xx", "")[0])
+check("pais longo recusado", not parseLocaleBusca("brasil", "")[0])
+check("pais com injecao recusado",
+  not parseLocaleBusca("br&cc=US", "")[0])
+check("idioma invalido recusado", not parseLocaleBusca("", "xx-YY")[0])
+check("idioma com injecao recusado",
+  not parseLocaleBusca("", "pt-BR&mkt=en-US")[0])
+let urlUs = bingSearchUrl("nim lang", locUs)
+check("url do bing com mercado us/en-US",
+  "cc=US" in urlUs and "setlang=en-US" in urlUs and "mkt=en-US" in urlUs and
+  "q=nim+lang" in urlUs or "q=nim%20lang" in urlUs)
+let urlPadrao = bingSearchUrl("nim", locPadrao)
+check("url do bing padrao igual a historica",
+  urlPadrao ==
+  "https://www.bing.com/search?q=nim&cc=BR&setlang=pt-BR&mkt=pt-BR")
+
+# --- pesquisa completa: formato, tetos e falha parcial ---
+check("truncar utf8 nao parte acento",
+  truncarUtf8("programação", 8) == "programa" and
+  truncarUtf8("programação", 9) == "programaç")
+let resultados = @[
+  ResultadoPesquisa(
+    item: SearchItem(title: "A", snippet: "trecho a",
+                     url: "https://example.com/a"),
+    status: "ok", texto: "texto da pagina a ".repeat(600),
+    bytesPagina: 123456),
+  ResultadoPesquisa(
+    item: SearchItem(title: "B", snippet: "trecho b",
+                     url: "http://127.0.0.1/admin"),
+    status: "erro", erro: "alvo recusado: ip nao publico"),
+  ResultadoPesquisa(
+    item: SearchItem(title: "C", snippet: "trecho c",
+                     url: "https://example.com/c"),
+    status: "ok", texto: "texto da pagina c ".repeat(600),
+    bytesPagina: 654321)]
+let pesq = pesquisaToJson("nim", locUs, resultados)
+check("pesquisa declara consulta/pais/idioma",
+  pesq["consulta"].getStr() == "nim" and pesq["pais"].getStr() == "us" and
+  pesq["idioma"].getStr() == "en-US" and
+  pesq["total_resultados"].getInt() == 3)
+check("pesquisa mantem falha parcial sem derrubar",
+  pesq["resultados"][1]["status"].getStr() == "erro" and
+  "recusado" in pesq["resultados"][1]["erro"].getStr() and
+  pesq["resultados"][0]["status"].getStr() == "ok")
+check("pesquisa texto por resultado <= 4000 caracteres",
+  pesq["resultados"][0]["texto"].getStr().len <= 4000 and
+  pesq["resultados"][2]["texto"].getStr().len <= 4000)
+check("pesquisa resposta total <= 20000 bytes medidos",
+  ($pesq).len <= 20000 and pesq["bytes_resposta"].getInt() == ($pesq).len)
+check("ui tem pais/idioma e pesquisa completa",
+  "id=\"pais\"" in PocketBuscaHtml and "id=\"idioma\"" in PocketBuscaHtml and
+  "id=\"completa\"" in PocketBuscaHtml and "/pesquisa?n=3&" in PocketBuscaHtml)
 
 if falhas > 0:
   echo falhas, " falhas"

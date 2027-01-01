@@ -582,6 +582,35 @@ proc handleTubeAudio(server: FloppyServer, req: Request,
     try: req.client.close()
     except CatchableError: discard
 
+proc buscarBing(q: string, locale: LocaleBusca):
+    Future[(seq[SearchItem], string)] {.async.} =
+  ## (resultados, motivo-da-falha). Quem chama ja contou o limite
+  ## (activeMini/janela). O Bing as vezes devolve pagina sem resultados
+  ## para a mesma consulta e responde na tentativa seguinte (medido na
+  ## Oracle): tenta de novo uma vez antes de devolver lista vazia. Sem
+  ## locale explicito a segunda tentativa vai sem cc/setlang, como
+  ## sempre foi; com locale explicito repete o mesmo mercado, para nao
+  ## trocar o pais/idioma que o cliente pediu.
+  var items: seq[SearchItem] = @[]
+  var lastWhy = ""
+  for attempt in 0 .. 1:
+    let ep = if attempt == 0 or locale.explicito: bingSearchUrl(q, locale)
+             else: "https://www.bing.com/search?q=" & encodeUrl(q)
+    let fetchFut = fetchMiniPage(ep)
+    let finished = await withTimeout(fetchFut, MiniTimeoutMs)
+    if not finished:
+      lastWhy = "a busca demorou demais"
+      continue
+    let (okFetch, bodyOrWhy, _) = fetchFut.read()
+    if not okFetch:
+      lastWhy = "falha na busca: " & bodyOrWhy
+      continue
+    items = parseBingResults(bodyOrWhy)
+    if items.len > 0:
+      break
+    lastWhy = ""
+  (items, lastWhy)
+
 proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
   let path = req.url.path
   reqCounter += 1
@@ -597,10 +626,11 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
 
   # Buscador PocketWeb portado do Go (SearchHandler): /search?q= devolve
   # JSON [{title, snippet, url}] do Bing, resultados ja miniaturizados.
-  if path == "/search":
-    var q = ""
-    for (k, v) in decodeQuery(req.url.query):
-      if k == "q": q = v
+  # pais/idioma opcionais (ex.: &pais=us&idioma=en-US) escolhem o
+  # mercado da busca; sem eles a resposta e a lista de sempre. Com
+  # eles, a resposta vira objeto com consulta/pais/idioma/resultados.
+  if path == "/search" or path == "/pesquisa":
+    let q = req.queryParam("q")
     if q.strip().len == 0:
       await server.sendJsonResponse(req, Http400,
         %*{"error": "parâmetro 'q' obrigatório"}, reqId)
@@ -609,46 +639,92 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
       await server.sendJsonResponse(req, Http400,
         %*{"error": "busca longa demais"}, reqId)
       return
-    if not server.miniLimitOk():
+    let (localeOk, locale, localeErro) = parseLocaleBusca(
+      req.queryParam("pais"), req.queryParam("idioma"))
+    if not localeOk:
+      await server.sendJsonResponse(req, Http400,
+        %*{"error": localeErro}, reqId)
+      return
+    var n = 3
+    if path == "/pesquisa" and req.queryParam("n").len > 0:
+      try:
+        n = parseInt(req.queryParam("n").strip())
+      except CatchableError:
+        n = 0
+      if n < 1 or n > 5:
+        await server.sendJsonResponse(req, Http400,
+          %*{"error": "parâmetro 'n' inválido: use de 1 a 5"}, reqId)
+        return
+    # Orcamento de buscas: a pesquisa completa conta a busca + cada
+    # pagina lida dentro do teto de 60/minuto.
+    let custo = if path == "/pesquisa": 1 + n else: 1
+    if not server.miniLimitOk() or
+       server.miniWindowCount + custo > MaxMiniPerMinute:
       await server.sendJsonResponse(req, Http429,
         %*{"error": "muitas buscas agora, tente em instantes"}, reqId)
       return
-    # Mesma fonte do Go, com regiao/idioma explicitos: sem cc/setlang o
-    # Bing devolve "sem resultados" para IP de datacenter (medido).
-    let endpoint = "https://www.bing.com/search?q=" & encodeUrl(q) &
-      "&cc=BR&setlang=pt-BR&mkt=pt-BR"
     server.activeMini += 1
-    server.miniWindowCount += 1
+    server.miniWindowCount += custo
     try:
-      # O Bing as vezes devolve pagina sem resultados para a mesma consulta
-      # e responde na tentativa seguinte (medido na Oracle): tenta de novo
-      # uma vez, sem cc/setlang, antes de devolver lista vazia.
-      var items: seq[SearchItem] = @[]
-      var lastWhy = ""
-      for attempt in 0 .. 1:
-        let ep = if attempt == 0: endpoint
-                 else: "https://www.bing.com/search?q=" & encodeUrl(q)
-        let fetchFut = fetchMiniPage(ep)
-        let finished = await withTimeout(fetchFut, MiniTimeoutMs)
-        if not finished:
-          lastWhy = "a busca demorou demais"
-          continue
-        let (okFetch, bodyOrWhy, _) = fetchFut.read()
-        if not okFetch:
-          lastWhy = "falha na busca: " & bodyOrWhy
-          continue
-        items = parseBingResults(bodyOrWhy)
-        if items.len > 0:
-          break
+      let (items, lastWhy) = await buscarBing(q, locale)
       if items.len == 0 and lastWhy.len > 0:
         await server.sendJsonResponse(req,
           if lastWhy == "a busca demorou demais": Http504 else: Http502,
           %*{"error": lastWhy}, reqId)
         return
-      logJson("INFO", "PocketWeb search",
-              [("results", $items.len), ("request_id", reqId)])
-      await server.sendJsonResponse(req, Http200,
-                                    searchItemsToJson(items), reqId)
+      if path == "/search":
+        logJson("INFO", "PocketWeb search",
+                [("results", $items.len), ("pais", locale.pais),
+                 ("idioma", locale.idioma), ("request_id", reqId)])
+        if locale.explicito:
+          await server.sendJsonResponse(req, Http200, %*{
+            "consulta": q, "pais": locale.pais, "idioma": locale.idioma,
+            "resultados": searchItemsToJson(items)}, reqId)
+        else:
+          await server.sendJsonResponse(req, Http200,
+                                        searchItemsToJson(items), reqId)
+        return
+      # Pesquisa completa: le as primeiras n paginas pelo mesmo caminho
+      # validado do /mini (SSRF/DNS/redirect revalidados em cada salto),
+      # em ondas de ate MaxMiniConcurrent, e devolve o texto
+      # miniaturizado de cada uma. Falha numa pagina vira status/erro
+      # daquela entrada, nao derruba a pesquisa.
+      let escolhidos = items[0 ..< min(n, items.len)]
+      var resultados = newSeq[ResultadoPesquisa](escolhidos.len)
+      var onda = 0
+      while onda < escolhidos.len:
+        let fim = min(onda + MaxMiniConcurrent, escolhidos.len)
+        var futuros: seq[Future[(bool, string, string)]] = @[]
+        for i in onda ..< fim:
+          futuros.add(fetchMiniPage(escolhidos[i].url))
+        for j, fut in futuros:
+          let i = onda + j
+          var r = ResultadoPesquisa(item: escolhidos[i], status: "erro")
+          let finished = await withTimeout(fut, MiniTimeoutMs)
+          if not finished:
+            r.erro = "a página demorou demais"
+          else:
+            let (okFetch, bodyOrWhy, _) = fut.read()
+            if not okFetch:
+              r.erro = bodyOrWhy
+            else:
+              r.bytesPagina = bodyOrWhy.len
+              r.texto = truncarUtf8(
+                cleanTags(stripHeavy(bodyOrWhy)), MaxTextoPesquisa)
+              if r.texto.len > 0:
+                r.status = "ok"
+              else:
+                r.status = "sem_texto"
+                r.erro = "página sem texto legível"
+          resultados[i] = r
+        onda = fim
+      let resposta = pesquisaToJson(q, locale, resultados)
+      logJson("INFO", "PocketWeb pesquisa completa",
+              [("results", $resultados.len), ("pais", locale.pais),
+               ("idioma", locale.idioma),
+               ("bytes", $resposta["bytes_resposta"].getInt()),
+               ("request_id", reqId)])
+      await server.sendJsonResponse(req, Http200, resposta, reqId)
     except CatchableError as e:
       logJson("ERROR", "PocketWeb search failed",
               [("error", e.msg), ("request_id", reqId)])

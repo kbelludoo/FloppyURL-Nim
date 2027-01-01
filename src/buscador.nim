@@ -151,6 +151,191 @@ proc searchItemsToJson*(items: seq[SearchItem]): JsonNode =
   for it in items:
     result.add(%*{"title": it.title, "snippet": it.snippet, "url": it.url})
 
+# ------------------------------------------------- pais/idioma da busca
+# Conceito inspirado no croacia-mvp (busca com pais/idioma + leitura
+# estruturada numa chamada); implementacao propria, sem codigo de la.
+
+type
+  LocaleBusca* = object
+    pais*: string     # 2 letras minusculas, ex.: "br"
+    idioma*: string   # ex.: "pt-BR" ou "es"
+    explicito*: bool  # true se o cliente pediu pais e/ou idioma
+
+  ResultadoPesquisa* = object
+    item*: SearchItem
+    status*: string   # "ok", "sem_texto" ou "erro"
+    texto*: string    # texto miniaturizado da pagina (teto aplicado)
+    erro*: string     # motivo curto quando status != "ok"
+    bytesPagina*: int # bytes da pagina original buscada (0 se falhou)
+
+const PaisesValidos = [
+  "ar", "at", "au", "be", "bg", "bo", "br", "ca", "ch", "cl", "cn", "co",
+  "cr", "cz", "de", "dk", "do", "ec", "eg", "es", "fi", "fr", "gb", "gr",
+  "gt", "hk", "hr", "hu", "id", "ie", "il", "in", "it", "jp", "kr", "mx",
+  "my", "ng", "nl", "no", "nz", "pa", "pe", "ph", "pl", "pt", "py", "ro",
+  "ru", "sa", "se", "sg", "sk", "th", "tr", "tw", "ua", "us", "uy", "ve",
+  "vn", "za"]
+
+const IdiomasValidos = [
+  "ar", "ar-SA", "bg", "cs", "da", "de", "de-DE", "el", "en", "en-AU",
+  "en-CA", "en-GB", "en-IN", "en-US", "es", "es-AR", "es-CL", "es-CO",
+  "es-ES", "es-MX", "fi", "fr", "fr-CA", "fr-FR", "he", "hi", "hr", "hu",
+  "id", "it", "it-IT", "ja", "ko", "ms", "nl", "nl-NL", "no", "pl",
+  "pt-BR", "pt-PT", "ro", "ru", "sk", "sv", "th", "tr", "uk", "vi",
+  "zh-CN", "zh-TW"]
+
+proc idiomaPadraoDoPais(pais: string): string =
+  case pais
+  of "br": "pt-BR"
+  of "pt": "pt-PT"
+  of "us", "gb", "au", "ca", "ie", "nz", "in", "sg", "za": "en-US"
+  of "es", "mx", "ar", "cl", "co", "pe", "uy", "py", "bo", "ec", "ve",
+     "gt", "cr", "pa", "do": "es-ES"
+  of "fr", "be", "ch": "fr-FR"
+  of "de", "at": "de-DE"
+  of "it": "it-IT"
+  of "jp": "ja"
+  of "kr": "ko"
+  of "cn", "hk": "zh-CN"
+  of "tw": "zh-TW"
+  of "ru": "ru"
+  of "nl": "nl-NL"
+  of "pl": "pl"
+  of "tr": "tr"
+  of "se": "sv"
+  of "dk": "da"
+  of "no": "no"
+  of "fi": "fi"
+  of "cz": "cs"
+  of "ua": "uk"
+  of "id": "id"
+  of "vn": "vi"
+  of "th": "th"
+  of "il": "he"
+  of "sa", "eg": "ar-SA"
+  of "gr": "el"
+  of "hu": "hu"
+  of "ro": "ro"
+  of "bg": "bg"
+  of "hr": "hr"
+  of "sk": "sk"
+  of "my": "ms"
+  of "ph", "ng": "en-US"
+  else: "en-US"
+
+proc parseLocaleBusca*(paisRaw, idiomaRaw: string):
+    (bool, LocaleBusca, string) =
+  ## (ok, locale, erro). Sem parametros: br/pt-BR, explicito=false (o
+  ## comportamento historico da busca). So pais: idioma padrao do pais.
+  ## So idioma: pais sai do sufixo do idioma (pt-BR -> br) ou "br".
+  var pais = paisRaw.strip().toLowerAscii()
+  var idioma = idiomaRaw.strip()
+  if pais.len == 0 and idioma.len == 0:
+    return (true, LocaleBusca(pais: "br", idioma: "pt-BR",
+                              explicito: false), "")
+  if pais.len > 0:
+    if pais.len != 2 or pais notin PaisesValidos:
+      return (false, LocaleBusca(),
+              "parâmetro 'pais' inválido: use 2 letras, ex.: br, us, pt")
+  if idioma.len > 0:
+    let partes = idioma.split('-')
+    if partes.len == 1:
+      idioma = partes[0].toLowerAscii()
+    elif partes.len == 2:
+      idioma = partes[0].toLowerAscii() & "-" & partes[1].toUpperAscii()
+    else:
+      idioma = ""
+    if idioma.len == 0 or idioma notin IdiomasValidos:
+      return (false, LocaleBusca(),
+              "parâmetro 'idioma' inválido: use ex.: pt-BR, en-US, es")
+  if pais.len == 0:
+    let partes = idioma.split('-')
+    pais = if partes.len == 2: partes[1].toLowerAscii() else: "br"
+    if pais notin PaisesValidos:
+      pais = "br"
+  if idioma.len == 0:
+    idioma = idiomaPadraoDoPais(pais)
+  (true, LocaleBusca(pais: pais, idioma: idioma, explicito: true), "")
+
+proc bingSearchUrl*(q: string, locale: LocaleBusca): string =
+  ## Mercado/idioma explicitos: sem cc/setlang/mkt o Bing devolve
+  ## "sem resultados" para IP de datacenter (medido na Oracle).
+  let mkt = if '-' in locale.idioma: locale.idioma
+            else: locale.idioma & "-" & locale.pais.toUpperAscii()
+  "https://www.bing.com/search?q=" & encodeUrl(q) &
+    "&cc=" & locale.pais.toUpperAscii() &
+    "&setlang=" & locale.idioma & "&mkt=" & mkt
+
+proc truncarUtf8*(s: string, maxCaracteres: int): string =
+  ## Corta em no maximo maxCaracteres caracteres sem partir um UTF-8.
+  if maxCaracteres <= 0:
+    return ""
+  var caracteres = 0
+  var i = 0
+  while i < s.len:
+    if (ord(s[i]) and 0xC0) != 0x80: # nao e byte de continuacao
+      caracteres += 1
+      if caracteres > maxCaracteres:
+        break
+    i += 1
+  s[0 ..< i]
+
+const
+  MaxTextoPesquisa* = 4000   # caracteres de texto por resultado
+  MaxBytesPesquisa* = 20000  # teto da resposta JSON inteira
+
+proc pesquisaToJson*(consulta: string, locale: LocaleBusca,
+                     resultados: seq[ResultadoPesquisa],
+                     limiteBytes: int = MaxBytesPesquisa): JsonNode =
+  ## JSON do /pesquisa com teto duro de bytes: se passar do limite, o
+  ## texto dos ultimos resultados encolhe ate caber (status e trecho
+  ## ficam). bytes_resposta e o tamanho real do JSON devolvido.
+  var textos: seq[string] = @[]
+  for r in resultados:
+    textos.add(truncarUtf8(r.texto, MaxTextoPesquisa))
+  while true:
+    result = %*{
+      "consulta": consulta,
+      "pais": locale.pais,
+      "idioma": locale.idioma,
+      "total_resultados": resultados.len,
+      "limite_bytes": limiteBytes,
+      "bytes_resposta": 0,
+      "resultados": newJArray()
+    }
+    for i, r in resultados:
+      var entrada = %*{
+        "titulo": r.item.title,
+        "url": r.item.url,
+        "trecho": r.item.snippet,
+        "status": r.status,
+        "texto": textos[i],
+        "bytes_pagina": r.bytesPagina
+      }
+      if r.erro.len > 0:
+        entrada["erro"] = %r.erro
+      result["resultados"].add(entrada)
+    # bytes_resposta entra no proprio tamanho: repete ate estabilizar.
+    var tamanho = ($result).len
+    for _ in 0 .. 2:
+      result["bytes_resposta"] = %tamanho
+      let novo = ($result).len
+      if novo == tamanho:
+        break
+      tamanho = novo
+    result["bytes_resposta"] = %tamanho
+    if tamanho <= limiteBytes:
+      return
+    # Encolhe o maior texto restante pela metade e tenta de novo.
+    var maior = -1
+    for i, t in textos:
+      if t.len > 0 and (maior < 0 or t.len > textos[maior].len):
+        maior = i
+    if maior < 0:
+      return # so metadados e ja passa: devolve como esta (declarado)
+    textos[maior] = truncarUtf8(textos[maior],
+                                max(0, textos[maior].len div 4))
+
 const PocketBuscaHtml* = """<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -161,7 +346,11 @@ const PocketBuscaHtml* = """<!DOCTYPE html>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f1419;color:#e6edf3;line-height:1.5}
 main{max-width:760px;margin:0 auto;padding:16px 14px 40px}
 h1{font-size:1.35rem;margin:.3em 0}.selo{display:inline-block;background:#1c2b1a;color:#7ee787;border:1px solid #2ea043;border-radius:999px;padding:2px 10px;font-size:.8rem}
-form{display:flex;gap:8px;margin:14px 0}input{flex:1;min-width:0;padding:12px;border-radius:8px;border:1px solid #2a3441;background:#161c24;color:#e6edf3;font-size:1rem}
+form{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}input{flex:1;min-width:0;padding:12px;border-radius:8px;border:1px solid #2a3441;background:#161c24;color:#e6edf3;font-size:1rem}
+select{padding:12px 8px;border-radius:8px;border:1px solid #2a3441;background:#161c24;color:#e6edf3;font-size:.95rem}
+label.completa{display:flex;align-items:center;gap:6px;color:#c9d4e0;font-size:.92rem}
+label.completa input{flex:none;width:18px;height:18px}
+.texto{color:#c9d4e0;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.94rem;max-height:16em;overflow:auto}
 button{padding:12px 16px;border:0;border-radius:8px;background:#2ea043;color:#fff;font-size:1rem;font-weight:700;cursor:pointer}
 button.sec{background:#212b36;color:#e6edf3;border:1px solid #2a3441}
 .card{background:#161c24;border:1px solid #2a3441;border-radius:12px;padding:14px;margin:12px 0}
@@ -182,6 +371,24 @@ clica e a página abre miniaturizada aqui dentro. Link dentro da página
 continua navegando leve, sempre pelo Floppy.</p>
 <form id="f">
 <input id="q" type="search" autocomplete="off" placeholder="Ex.: notícias hoje, linguagem nim, g1.globo.com">
+<select id="pais" title="País da busca" aria-label="País da busca">
+<option value="br" selected>Brasil</option><option value="us">EUA</option>
+<option value="pt">Portugal</option><option value="es">Espanha</option>
+<option value="mx">México</option><option value="ar">Argentina</option>
+<option value="gb">Reino Unido</option><option value="fr">França</option>
+<option value="de">Alemanha</option><option value="it">Itália</option>
+</select>
+<select id="idioma" title="Idioma da busca" aria-label="Idioma da busca">
+<option value="pt-BR" selected>Português (BR)</option>
+<option value="en-US">English (US)</option>
+<option value="pt-PT">Português (PT)</option>
+<option value="es-ES">Español</option>
+<option value="fr-FR">Français</option>
+<option value="de-DE">Deutsch</option>
+<option value="it-IT">Italiano</option>
+</select>
+<label class="completa"><input type="checkbox" id="completa">
+Pesquisa completa (já traz o texto das páginas)</label>
 <button type="submit">Buscar</button>
 </form>
 <p id="stats" aria-live="polite"></p>
@@ -205,21 +412,35 @@ atual=document.getElementById('atual'),pilha=[],atualUrl='';
 function fmt(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB';}
 function ehUrl(t){return /^https?:\/\//i.test(t)||(!/\s/.test(t)&&t.indexOf('.')>0);}
 async function buscar(q){
-  stats.textContent='Buscando "'+q+'" pelo Floppy...';results.innerHTML='';viewer.style.display='none';
+  var pais=document.getElementById('pais').value,
+      idioma=document.getElementById('idioma').value,
+      completa=document.getElementById('completa').checked;
+  stats.textContent='Buscando "'+q+'" ('+pais+'/'+idioma+') pelo Floppy...';
+  results.innerHTML='';viewer.style.display='none';
   try{
-    var r=await fetch('/search?q='+encodeURIComponent(q));
+    var rota=completa?'/pesquisa?n=3&':'/search?';
+    var r=await fetch(rota+'q='+encodeURIComponent(q)+
+      '&pais='+encodeURIComponent(pais)+'&idioma='+encodeURIComponent(idioma));
     var txt=await r.text();
     if(!r.ok)throw new Error(txt.slice(0,160));
-    var items=JSON.parse(txt);
-    stats.textContent=items.length+' resultados · chegaram '+fmt(new Blob([txt]).size)+' no seu aparelho';
+    var dados=JSON.parse(txt);
+    var items=Array.isArray(dados)?dados:(dados.resultados||[]);
+    stats.textContent=items.length+' resultados · '+pais+'/'+idioma+
+      ' · chegaram '+fmt(new Blob([txt]).size)+' no seu aparelho';
     if(!items.length){results.innerHTML='<div class="card">Nenhum resultado. Tente outras palavras ou digite o endereço do site.</div>';return;}
     items.forEach(function(it){
+      var titulo=it.title||it.titulo||'',trecho=it.snippet||it.trecho||'';
       var card=document.createElement('div');card.className='card';
       var u=document.createElement('div');u.className='url';u.textContent=it.url;
-      var a=document.createElement('a');a.href='#';a.textContent=it.title;
+      var a=document.createElement('a');a.href='#';a.textContent=titulo;
       a.onclick=function(e){e.preventDefault();abrir(it.url,true);};
-      var s=document.createElement('div');s.className='snip';s.textContent=it.snippet||'';
-      card.appendChild(u);card.appendChild(a);card.appendChild(s);results.appendChild(card);
+      var s=document.createElement('div');s.className='snip';s.textContent=trecho;
+      card.appendChild(u);card.appendChild(a);card.appendChild(s);
+      if(it.texto){var t=document.createElement('div');t.className='texto';
+        t.textContent=it.texto;card.appendChild(t);}
+      else if(it.erro){var er=document.createElement('div');er.className='snip';
+        er.textContent='Texto não veio: '+it.erro;card.appendChild(er);}
+      results.appendChild(card);
     });
   }catch(e){stats.textContent='Falha na busca: '+e.message;}
 }
