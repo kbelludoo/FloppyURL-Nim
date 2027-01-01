@@ -2,12 +2,12 @@
 var framePtr = null;
 var excHandler = 0;
 var lastJSError = null;
-var NTI251658257 = {size: 0, kind: 17, base: null, node: null, finalizer: null};
 var NTI251658258 = {size: 0, kind: 17, base: null, node: null, finalizer: null};
-var NTI33554466 = {size: 0,kind: 1,base: null,node: null,finalizer: null};
-var NTI570425489 = {size: 0, kind: 18, base: null, node: null, finalizer: null};
+var NTI251658257 = {size: 0, kind: 17, base: null, node: null, finalizer: null};
 var NTI754975093 = {size: 0, kind: 24, base: null, node: null, finalizer: null};
 var NTI251658265 = {size: 0, kind: 17, base: null, node: null, finalizer: null};
+var NTI33554466 = {size: 0,kind: 1,base: null,node: null,finalizer: null};
+var NTI570425492 = {size: 0, kind: 18, base: null, node: null, finalizer: null};
 var NTI33555177 = {size: 0, kind: 17, base: null, node: null, finalizer: null};
 var NTI33554435 = {size: 0,kind: 31,base: null,node: null,finalizer: null};
 var NTI1090519119 = {size: 0,kind: 31,base: null,node: null,finalizer: null};
@@ -55,20 +55,21 @@ NTI1090519128.node = NNI1090519128;
 var NNI33555177 = {kind: 2, len: 0, offset: 0, typ: null, name: null, sons: []};
 NTI33555177.node = NNI33555177;
 NTI33555177.base = NTI33555175;
+var NNI570425492 = {kind: 2, len: 4, offset: 0, typ: null, name: null, sons: [{kind: 1, offset: "Field0", len: 0, typ: NTI33554449, name: "Field0", sons: null}, 
+{kind: 1, offset: "Field1", len: 0, typ: NTI33554449, name: "Field1", sons: null}, 
+{kind: 1, offset: "Field2", len: 0, typ: NTI33554466, name: "Field2", sons: null}, 
+{kind: 1, offset: "Field3", len: 0, typ: NTI33554466, name: "Field3", sons: null}]};
+NTI570425492.node = NNI570425492;
 var NNI251658265 = {kind: 2, len: 0, offset: 0, typ: null, name: null, sons: []};
 NTI251658265.node = NNI251658265;
 NTI251658265.base = NTI33555176;
 NTI754975093.base = NTI33554449;
-var NNI570425489 = {kind: 2, len: 3, offset: 0, typ: null, name: null, sons: [{kind: 1, offset: "Field0", len: 0, typ: NTI33554449, name: "Field0", sons: null}, 
-{kind: 1, offset: "Field1", len: 0, typ: NTI33554449, name: "Field1", sons: null}, 
-{kind: 1, offset: "Field2", len: 0, typ: NTI33554466, name: "Field2", sons: null}]};
-NTI570425489.node = NNI570425489;
-var NNI251658258 = {kind: 2, len: 0, offset: 0, typ: null, name: null, sons: []};
-NTI251658258.node = NNI251658258;
-NTI251658258.base = NTI33555177;
 var NNI251658257 = {kind: 2, len: 0, offset: 0, typ: null, name: null, sons: []};
 NTI251658257.node = NNI251658257;
 NTI251658257.base = NTI33555176;
+var NNI251658258 = {kind: 2, len: 0, offset: 0, typ: null, name: null, sons: []};
+NTI251658258.node = NNI251658258;
+NTI251658258.base = NTI33555177;
 
 function isObj(obj_p0, subclass_p1) {
   var result_33557450 = false;
@@ -494,13 +495,15 @@ function makeNimstrLit(c_p0) {
 
   
 }
-var ConstSet3 = setConstr(32, 9, 11, 13, 10, 12);
-var ConstSet4 = setConstr(46, 44);
-var ConstSet5 = setConstr([65, 90]);
-var ConstSet6 = setConstr(32, 9, 11, 13, 10, 12);
-var ConstSet7 = setConstr(32, 9, 11, 13, 10, 12);
-var ConstSet8 = setConstr(32, 9, 10, 13);
+var ConstSet3 = setConstr([48, 57], [97, 102]);
+var ConstSet4 = setConstr([65, 90], [97, 122], [48, 57], 45, 95);
+var ConstSet5 = setConstr(32, 9, 11, 13, 10, 12);
+var ConstSet6 = setConstr(46, 44);
+var ConstSet7 = setConstr([65, 90]);
+var ConstSet8 = setConstr(32, 9, 11, 13, 10, 12);
 var ConstSet9 = setConstr(32, 9, 11, 13, 10, 12);
+var ConstSet10 = setConstr(32, 9, 10, 13);
+var ConstSet11 = setConstr(32, 9, 11, 13, 10, 12);
 var objectID_822083751 = [0];
 
 function newSeq_u9__system(len_p0) {
@@ -651,13 +654,13 @@ function addChars_u4__stdZprivateZdigitsutils(result_p0, result_p0_Idx, x_p1, st
          else {result_p0[result_p0_Idx].length = Temporary1; };
     Label2: {
       var iHEX60gensym4_335544527 = 0;
-      var i_570426162 = 0;
+      var i_570426227 = 0;
       Label3: {
           Label4: while (true) {
-          if (!(i_570426162 < n_p3)) break Label4;
-            iHEX60gensym4_335544527 = i_570426162;
+          if (!(i_570426227 < n_p3)) break Label4;
+            iHEX60gensym4_335544527 = i_570426227;
             result_p0[result_p0_Idx][(old_335544521 + iHEX60gensym4_335544527)] = x_p1.charCodeAt((start_p2 + iHEX60gensym4_335544527));
-            i_570426162 += 1;
+            i_570426227 += 1;
           }
       };
     };
@@ -742,28 +745,28 @@ function b64urlCodificar_u0__pocket(bytes_p0) {
 
 }
 async function empacotarTexto_u0__pocket(conteudo_p0) {
-  var result_570425710 = null;
+  var result_570425766 = null;
 
   BeforeRet: {
-    var buf_570425724 = (await new Response(new Blob([toJSStr(conteudo_p0)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
-    var bytes_570425725 = Array.from(new Uint8Array(buf_570425724));
-    var hash_570425730 = cstrToNimstr((await (async function(x){var h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('')})(toJSStr(conteudo_p0))));
-    result_570425710 = montarPayload_u0__pocket(hash_570425730, b64urlCodificar_u0__pocket(bytes_570425725));
+    var buf_570425780 = (await new Response(new Blob([toJSStr(conteudo_p0)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+    var bytes_570425781 = Array.from(new Uint8Array(buf_570425780));
+    var hash_570425786 = cstrToNimstr((await (async function(x){var h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('')})(toJSStr(conteudo_p0))));
+    result_570425766 = montarPayload_u0__pocket(hash_570425786, b64urlCodificar_u0__pocket(bytes_570425781));
     break BeforeRet;
   };
 
-  return result_570425710;
+  return result_570425766;
 
 }
 async function pocketPack(t_p0) {
-  var result_570425839 = null;
+  var result_570425904 = null;
 
   BeforeRet: {
-    result_570425839 = toJSStr((await empacotarTexto_u0__pocket(cstrToNimstr(t_p0))));
+    result_570425904 = toJSStr((await empacotarTexto_u0__pocket(cstrToNimstr(t_p0))));
     break BeforeRet;
   };
 
-  return result_570425839;
+  return result_570425904;
 
 }
 
@@ -782,13 +785,13 @@ function substr_u1__system(s_p0, first_p1, last_p2) {
     result_33558195 = nimCopy(null, mnewString(chckRange(L_33558198, 0, 2147483647)), NTI33554449);
     Label1: {
       var i_33558208 = 0;
-      var i_570426173 = 0;
+      var i_570426251 = 0;
       Label2: {
           Label3: while (true) {
-          if (!(i_570426173 < L_33558198)) break Label3;
-            i_33558208 = i_570426173;
+          if (!(i_570426251 < L_33558198)) break Label3;
+            i_33558208 = i_570426251;
             result_33558195[chckIndx(i_33558208, 0, (result_33558195).length - 1)] = s_p0[chckIndx(addInt(i_33558208, first_33558196), 0, (s_p0).length - 1)];
-            i_570426173 = addInt(i_570426173, 1);
+            i_570426251 = addInt(i_570426251, 1);
           }
       };
     };
@@ -864,13 +867,13 @@ function HEX5BHEX5D_u1__pureZstrutils(s_p0, x_p1) {
     result_754976015 = nimCopy(null, mnewString(chckRange(L_754976019, 0, 2147483647)), NTI33554449);
     Label1: {
       var i_754976024 = 0;
-      var i_570426177 = 0;
+      var i_570426255 = 0;
       Label2: {
           Label3: while (true) {
-          if (!(i_570426177 < L_754976019)) break Label3;
-            i_754976024 = i_570426177;
+          if (!(i_570426255 < L_754976019)) break Label3;
+            i_754976024 = i_570426255;
             result_754976015[chckIndx(i_754976024, 0, (result_754976015).length - 1)] = s_p0[chckIndx(addInt(i_754976024, a_754976017), 0, (s_p0).length - 1)];
-            i_570426177 = addInt(i_570426177, 1);
+            i_570426255 = addInt(i_570426255, 1);
           }
       };
     };
@@ -894,31 +897,31 @@ function nsuSplitChar(s_p0, sep_p1, maxsplit_p2) {
     result_754975259 = nimCopy(null, [], NTI754975093);
     Label1: {
       var xHEX60gensym67_754975265 = [];
-      var lastHEX60gensym34_570426182 = 0;
-      var splitsHEX60gensym34_570426183 = maxsplit_p2;
+      var lastHEX60gensym34_570426260 = 0;
+      var splitsHEX60gensym34_570426261 = maxsplit_p2;
       Label2: {
           Label3: while (true) {
-          if (!(lastHEX60gensym34_570426182 <= (s_p0).length)) break Label3;
-            var firstHEX60gensym34_570426185 = lastHEX60gensym34_570426182;
+          if (!(lastHEX60gensym34_570426260 <= (s_p0).length)) break Label3;
+            var firstHEX60gensym34_570426263 = lastHEX60gensym34_570426260;
             Label4: {
                 Label5: while (true) {
-                if (!((lastHEX60gensym34_570426182 < (s_p0).length) && !((s_p0[chckIndx(lastHEX60gensym34_570426182, 0, (s_p0).length - 1)] == sep_p1)))) break Label5;
-                  lastHEX60gensym34_570426182 = addInt(lastHEX60gensym34_570426182, 1);
+                if (!((lastHEX60gensym34_570426260 < (s_p0).length) && !((s_p0[chckIndx(lastHEX60gensym34_570426260, 0, (s_p0).length - 1)] == sep_p1)))) break Label5;
+                  lastHEX60gensym34_570426260 = addInt(lastHEX60gensym34_570426260, 1);
                 }
             };
-            if ((splitsHEX60gensym34_570426183 == 0)) {
-            lastHEX60gensym34_570426182 = (s_p0).length;
+            if ((splitsHEX60gensym34_570426261 == 0)) {
+            lastHEX60gensym34_570426260 = (s_p0).length;
             }
             
-            xHEX60gensym67_754975265 = substr_u1__system(s_p0, firstHEX60gensym34_570426185, subInt(lastHEX60gensym34_570426182, 1));
+            xHEX60gensym67_754975265 = substr_u1__system(s_p0, firstHEX60gensym34_570426263, subInt(lastHEX60gensym34_570426260, 1));
             var Temporary6 = nimCopy(null, xHEX60gensym67_754975265, NTI33554449);
             result_754975259.push(Temporary6);;
-            if ((splitsHEX60gensym34_570426183 == 0)) {
+            if ((splitsHEX60gensym34_570426261 == 0)) {
             break Label2;
             }
             
-            splitsHEX60gensym34_570426183 = subInt(splitsHEX60gensym34_570426183, 1);
-            lastHEX60gensym34_570426182 = addInt(lastHEX60gensym34_570426182, 1);
+            splitsHEX60gensym34_570426261 = subInt(splitsHEX60gensym34_570426261, 1);
+            lastHEX60gensym34_570426260 = addInt(lastHEX60gensym34_570426260, 1);
           }
       };
     };
@@ -927,81 +930,43 @@ function nsuSplitChar(s_p0, sep_p1, maxsplit_p2) {
 
 }
 
-function separarPayload_u0__pocket(payload_p0) {
-  var result_570425496 = {Field0: [], Field1: [], Field2: false};
+function find_u0__pocket(a_p0, item_p1) {
+  var result_570425536 = 0;
 
   BeforeRet: {
-    var p_570425497 = nsuStrip(payload_p0, true, true, ConstSet2);
-    if (nsuStartsWith(p_570425497, [35])) {
-    p_570425497 = HEX5BHEX5D_u1__pureZstrutils(p_570425497, HEX2EHEX2E_u0__stdZenumutils(1, 1));
-    }
-    
-++excHandler;
-    try {
-    p_570425497 = cstrToNimstr(decodeURIComponent(toJSStr(p_570425497)));
---excHandler;
-} catch (EXCEPTION) {
- var prevJSError = lastJSError;
- lastJSError = EXCEPTION;
- --excHandler;
-    if (lastJSError && (isObj(lastJSError.m_type, NTI33555177))) {
-    }
-    else {
-    	reraiseException();
-    }
-    lastJSError = prevJSError;
-    } finally {
-    }
-    var partes_570425516 = nsuSplitChar(p_570425497, 59, (-1));
-    if (((!(((partes_570425516).length == 5)) || !(eqStrings(partes_570425516[chckIndx(0, 0, (partes_570425516).length - 1)], [118,50]))) || !(eqStrings(partes_570425516[chckIndx(1, 0, (partes_570425516).length - 1)], [100,101,102,108,97,116,101])))) {
-    var colontmp__570426164 = [];
-    var colontmp__570426165 = [];
-    var colontmp__570426166 = false;
-    result_570425496 = nimCopy(result_570425496, {Field0: nimCopy(null, colontmp__570426164, NTI33554449), Field1: nimCopy(null, colontmp__570426165, NTI33554449), Field2: colontmp__570426166}, NTI570425489);
-    break BeforeRet;
-    }
-    
-    result_570425496 = nimCopy(result_570425496, {Field0: nimCopy(null, partes_570425516[chckIndx(3, 0, (partes_570425516).length - 1)], NTI33554449), Field1: nimCopy(null, partes_570425516[chckIndx(4, 0, (partes_570425516).length - 1)], NTI33554449), Field2: true}, NTI570425489);
-  };
-
-  return result_570425496;
-
-}
-
-function nsuFindChar(s_p0, sub_p1, start_p2, last_p3) {
-    var Temporary1;
-
-  var result_754976396 = 0;
-
-  BeforeRet: {
-    result_754976396 = (-1);
-    if ((last_p3 < 0)) {
-    Temporary1 = (s_p0).length - 1;
-    }
-    else {
-    Temporary1 = nimMin(last_p3, (s_p0).length - 1);
-    }
-    
-    var last_754976397 = Temporary1;
-    Label2: {
-      var iHEX60gensym174_754976411 = 0;
-      var res_570426197 = start_p2;
-      Label3: {
-          Label4: while (true) {
-          if (!(res_570426197 <= last_754976397)) break Label4;
-            iHEX60gensym174_754976411 = res_570426197;
-            if ((s_p0[chckIndx(iHEX60gensym174_754976411, 0, (s_p0).length - 1)] == sub_p1)) {
-            result_754976396 = iHEX60gensym174_754976411;
+    result_570425536 = 0;
+    Label1: {
+      var i_570425540 = 0;
+      var i_570426266 = 0;
+      Label2: {
+          Label3: while (true) {
+          if (!(i_570426266 < (a_p0).length)) break Label3;
+            i_570425540 = a_p0[chckIndx(i_570426266, 0, (a_p0).length - 1)];
+            if ((i_570425540 == item_p1)) {
             break BeforeRet;
             }
             
-            res_570426197 = addInt(res_570426197, 1);
+            result_570425536 = addInt(result_570425536, 1);
+            i_570426266 += 1;
           }
       };
     };
+    result_570425536 = (-1);
   };
 
-  return result_754976396;
+  return result_570425536;
+
+}
+
+function contains_u0__pocket(a_p0, item_p1) {
+  var result_570425530 = false;
+
+  BeforeRet: {
+    result_570425530 = (0 <= find_u0__pocket(a_p0, item_p1));
+    break BeforeRet;
+  };
+
+  return result_570425530;
 
 }
 
@@ -1023,6 +988,166 @@ function failedAssertImpl_u0__stdZassertions(msg_p0) {
   
 }
 
+function allCharsInSet_u0__pureZstrutils(s_p0, theSet_p1) {
+  var result_754976264 = false;
+
+  BeforeRet: {
+    Label1: {
+      var c_754976265 = 0;
+      var i_570426270 = 0;
+      var L_570426271 = (s_p0).length;
+      Label2: {
+          Label3: while (true) {
+          if (!(i_570426270 < L_570426271)) break Label3;
+            c_754976265 = s_p0[chckIndx(i_570426270, 0, (s_p0).length - 1)];
+            if (!((theSet_p1[c_754976265] != undefined))) {
+            result_754976264 = false;
+            break BeforeRet;
+            }
+            
+            i_570426270 += 1;
+            if (!(((s_p0).length == L_570426271))) {
+            failedAssertImpl_u0__stdZassertions(makeNimstrLit("iterators.nim(285, 11) `len(a) == L` the length of the string changed while iterating over it"));
+            }
+            
+          }
+      };
+    };
+    result_754976264 = true;
+    break BeforeRet;
+  };
+
+  return result_754976264;
+
+}
+
+function hashValido_u0__pocket(s_p0) {
+    var Temporary1;
+
+  var result_570425493 = false;
+
+    if (!((s_p0).length == 64)) Temporary1 = false; else {      Temporary1 = allCharsInSet_u0__pureZstrutils(s_p0, ConstSet3);    }    result_570425493 = Temporary1;
+
+  return result_570425493;
+
+}
+
+function HEX5BHEX5D_u1__pocket(s_p0, i_p1) {
+  var result_570425554 = [];
+
+    result_570425554 = nimCopy(null, s_p0[chckIndx(subInt((s_p0).length, i_p1), 0, (s_p0).length - 1)], NTI33554449);
+
+  return result_570425554;
+
+}
+
+function separarPayload_u0__pocket(payload_p0) {
+      var Temporary2;
+
+  var result_570425500 = {Field0: [], Field1: [], Field2: false, Field3: false};
+
+  BeforeRet: {
+    var p_570425501 = nsuStrip(payload_p0, true, true, ConstSet2);
+    if (nsuStartsWith(p_570425501, [35])) {
+    p_570425501 = HEX5BHEX5D_u1__pureZstrutils(p_570425501, HEX2EHEX2E_u0__stdZenumutils(1, 1));
+    }
+    
+++excHandler;
+    try {
+    p_570425501 = cstrToNimstr(decodeURIComponent(toJSStr(p_570425501)));
+--excHandler;
+} catch (EXCEPTION) {
+ var prevJSError = lastJSError;
+ lastJSError = EXCEPTION;
+ --excHandler;
+    if (lastJSError && (isObj(lastJSError.m_type, NTI33555177))) {
+    var colontmp__570426229 = [];
+    var colontmp__570426230 = [];
+    var colontmp__570426231 = false;
+    var colontmp__570426232 = false;
+    result_570425500 = nimCopy(result_570425500, {Field0: nimCopy(null, colontmp__570426229, NTI33554449), Field1: nimCopy(null, colontmp__570426230, NTI33554449), Field2: colontmp__570426231, Field3: colontmp__570426232}, NTI570425492);
+    break BeforeRet;
+    }
+    else {
+    	reraiseException();
+    }
+    lastJSError = prevJSError;
+    } finally {
+    }
+    var partes_570425520 = nsuSplitChar(p_570425501, 59, (-1));
+    if (((((!(contains_u0__pocket(new Int32Array([5, 6]), (partes_570425520).length)) || !(eqStrings(partes_570425520[chckIndx(0, 0, (partes_570425520).length - 1)], [118,50]))) || !(eqStrings(partes_570425520[chckIndx(1, 0, (partes_570425520).length - 1)], [100,101,102,108,97,116,101]))) || !(eqStrings(partes_570425520[chckIndx(2, 0, (partes_570425520).length - 1)], [91,49,47,49,93]))) || !(hashValido_u0__pocket(partes_570425520[chckIndx(3, 0, (partes_570425520).length - 1)])))) {
+    var colontmp__570426233 = [];
+    var colontmp__570426234 = [];
+    var colontmp__570426235 = false;
+    var colontmp__570426236 = false;
+    result_570425500 = nimCopy(result_570425500, {Field0: nimCopy(null, colontmp__570426233, NTI33554449), Field1: nimCopy(null, colontmp__570426234, NTI33554449), Field2: colontmp__570426235, Field3: colontmp__570426236}, NTI570425492);
+    break BeforeRet;
+    }
+    
+    var nativo_570425549 = ((partes_570425520).length == 6);
+    if ((nativo_570425549 && !(eqStrings(partes_570425520[chckIndx(3, 0, (partes_570425520).length - 1)], partes_570425520[chckIndx(4, 0, (partes_570425520).length - 1)])))) {
+    var colontmp__570426237 = [];
+    var colontmp__570426238 = [];
+    var colontmp__570426239 = false;
+    var colontmp__570426240 = false;
+    result_570425500 = nimCopy(result_570425500, {Field0: nimCopy(null, colontmp__570426237, NTI33554449), Field1: nimCopy(null, colontmp__570426238, NTI33554449), Field2: colontmp__570426239, Field3: colontmp__570426240}, NTI570425492);
+    break BeforeRet;
+    }
+    
+    var dados_570425558 = HEX5BHEX5D_u1__pocket(partes_570425520, 1);
+      if (((dados_570425558).length == 0)) Temporary2 = true; else {        Temporary2 = !(allCharsInSet_u0__pureZstrutils(dados_570425558, ConstSet4));      }    if (Temporary2) {
+    var colontmp__570426241 = [];
+    var colontmp__570426242 = [];
+    var colontmp__570426243 = false;
+    var colontmp__570426244 = false;
+    result_570425500 = nimCopy(result_570425500, {Field0: nimCopy(null, colontmp__570426241, NTI33554449), Field1: nimCopy(null, colontmp__570426242, NTI33554449), Field2: colontmp__570426243, Field3: colontmp__570426244}, NTI570425492);
+    break BeforeRet;
+    }
+    
+    result_570425500 = nimCopy(result_570425500, {Field0: nimCopy(null, partes_570425520[chckIndx(3, 0, (partes_570425520).length - 1)], NTI33554449), Field1: nimCopy(null, dados_570425558, NTI33554449), Field2: nativo_570425549, Field3: true}, NTI570425492);
+  };
+
+  return result_570425500;
+
+}
+
+function nsuFindChar(s_p0, sub_p1, start_p2, last_p3) {
+    var Temporary1;
+
+  var result_754976396 = 0;
+
+  BeforeRet: {
+    result_754976396 = (-1);
+    if ((last_p3 < 0)) {
+    Temporary1 = (s_p0).length - 1;
+    }
+    else {
+    Temporary1 = nimMin(last_p3, (s_p0).length - 1);
+    }
+    
+    var last_754976397 = Temporary1;
+    Label2: {
+      var iHEX60gensym174_754976411 = 0;
+      var res_570426282 = start_p2;
+      Label3: {
+          Label4: while (true) {
+          if (!(res_570426282 <= last_754976397)) break Label4;
+            iHEX60gensym174_754976411 = res_570426282;
+            if ((s_p0[chckIndx(iHEX60gensym174_754976411, 0, (s_p0).length - 1)] == sub_p1)) {
+            result_754976396 = iHEX60gensym174_754976411;
+            break BeforeRet;
+            }
+            
+            res_570426282 = addInt(res_570426282, 1);
+          }
+      };
+    };
+  };
+
+  return result_754976396;
+
+}
+
 function b64urlDecodificar_u0__pocket(s_p0) {
   var result_570425462 = [];
 
@@ -1030,12 +1155,12 @@ function b64urlDecodificar_u0__pocket(s_p0) {
     var bits_570425464 = 0;
     Label1: {
       var c_570425465 = 0;
-      var i_570426190 = 0;
-      var L_570426191 = (s_p0).length;
+      var i_570426275 = 0;
+      var L_570426276 = (s_p0).length;
       Label2: {
           Label3: while (true) {
-          if (!(i_570426190 < L_570426191)) break Label3;
-            c_570425465 = s_p0[chckIndx(i_570426190, 0, (s_p0).length - 1)];
+          if (!(i_570426275 < L_570426276)) break Label3;
+            c_570425465 = s_p0[chckIndx(i_570426275, 0, (s_p0).length - 1)];
             Label4: {
               var v_570425466 = nsuFindChar([65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,48,49,50,51,52,53,54,55,56,57,45,95], c_570425465, 0, (-1));
               if ((v_570425466 < 0)) {
@@ -1050,8 +1175,8 @@ function b64urlDecodificar_u0__pocket(s_p0) {
               }
               
             };
-            i_570426190 += 1;
-            if (!(((s_p0).length == L_570426191))) {
+            i_570426275 += 1;
+            if (!(((s_p0).length == L_570426276))) {
             failedAssertImpl_u0__stdZassertions(makeNimstrLit("iterators.nim(285, 11) `len(a) == L` the length of the string changed while iterating over it"));
             }
             
@@ -1063,51 +1188,65 @@ function b64urlDecodificar_u0__pocket(s_p0) {
 
 }
 async function desempacotarPayload_u0__pocket(payload_p0) {
-  var result_570425804 = null;
+  var result_570425860 = null;
 
   BeforeRet: {
-    var tmpTuple_570425814 = separarPayload_u0__pocket(payload_p0);
-    var hash_570425815 = tmpTuple_570425814["Field0"];
-    var dados_570425816 = tmpTuple_570425814["Field1"];
-    var ok_570425817 = tmpTuple_570425814["Field2"];
-    if (!(ok_570425817)) {
+    var tmpTuple_570425870 = separarPayload_u0__pocket(payload_p0);
+    var hash_570425871 = tmpTuple_570425870["Field0"];
+    var dados_570425872 = tmpTuple_570425870["Field1"];
+    var hashCodificado_570425873 = tmpTuple_570425870["Field2"];
+    var ok_570425874 = tmpTuple_570425870["Field3"];
+    if (!(ok_570425874)) {
     raiseException({message: [108,105,110,107,32,112,111,99,107,101,116,32,110,195,163,111,32,114,101,99,111,110,104,101,99,105,100,111], parent: null, m_type: NTI251658258, name: null, trace: [], up: null}, "ValueError");
     }
     
-    var texto_570425823 = cstrToNimstr((await new Response(new Blob([new Uint8Array(b64urlDecodificar_u0__pocket(dados_570425816))]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()));
-    if (((hash_570425815).length == 64)) {
-    var conferido_570425828 = cstrToNimstr((await (async function(x){var h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('')})(toJSStr(texto_570425823))));
-    if (!(eqStrings(conferido_570425828, hash_570425815))) {
+    var bytes_570425876 = b64urlDecodificar_u0__pocket(dados_570425872);
+    if (!(eqStrings(b64urlCodificar_u0__pocket(bytes_570425876), dados_570425872))) {
+    raiseException({message: [98,97,115,101,54,52,117,114,108,32,105,110,118,195,161,108,105,100,111], parent: null, m_type: NTI251658258, name: null, trace: [], up: null}, "ValueError");
+    }
+    
+    if (hashCodificado_570425873) {
+    var conferido_570425882 = cstrToNimstr((await (async function(x){var h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('')})(toJSStr(dados_570425872))));
+    if (!(eqStrings(conferido_570425882, hash_570425871))) {
     raiseException({message: [104,97,115,104,32,110,195,163,111,32,99,111,110,102,101,114,101,58,32,111,32,108,105,110,107,32,99,104,101,103,111,117,32,99,111,114,116,97,100,111,32,111,117,32,97,108,116,101,114,97,100,111], parent: null, m_type: NTI251658258, name: null, trace: [], up: null}, "ValueError");
     }
     
     }
     
-    result_570425804 = texto_570425823;
+    var texto_570425888 = cstrToNimstr((await new Response(new Blob([new Uint8Array(bytes_570425876)]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()));
+    if (!(hashCodificado_570425873)) {
+    var conferido_570425893 = cstrToNimstr((await (async function(x){var h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return Array.from(new Uint8Array(h)).map(function(b){return b.toString(16).padStart(2,'0')}).join('')})(toJSStr(texto_570425888))));
+    if (!(eqStrings(conferido_570425893, hash_570425871))) {
+    raiseException({message: [104,97,115,104,32,110,195,163,111,32,99,111,110,102,101,114,101,58,32,111,32,108,105,110,107,32,99,104,101,103,111,117,32,99,111,114,116,97,100,111,32,111,117,32,97,108,116,101,114,97,100,111], parent: null, m_type: NTI251658258, name: null, trace: [], up: null}, "ValueError");
+    }
+    
+    }
+    
+    result_570425860 = texto_570425888;
     break BeforeRet;
   };
 
-  return result_570425804;
+  return result_570425860;
 
 }
 async function pocketUnpack(p_p0) {
-  var result_570425862 = null;
+  var result_570425927 = null;
 
   BeforeRet: {
-    result_570425862 = toJSStr((await desempacotarPayload_u0__pocket(cstrToNimstr(p_p0))));
+    result_570425927 = toJSStr((await desempacotarPayload_u0__pocket(cstrToNimstr(p_p0))));
     break BeforeRet;
   };
 
-  return result_570425862;
+  return result_570425927;
 
 }
 
 function el_u4__pocket(id_p0) {
-  var result_570425901 = null;
+  var result_570425966 = null;
 
-    result_570425901 = document.getElementById(toJSStr(id_p0));
+    result_570425966 = document.getElementById(toJSStr(id_p0));
 
-  return result_570425901;
+  return result_570425966;
 
 }
 
@@ -1138,15 +1277,15 @@ function nsuInitSkipTable(a_p0, sub_p1) {
     fill_u0__pureZstrutils({base: a_p0, off: 0, len: (a_p0).length}, m_754976319);
     Label1: {
       var i_754976339 = 0;
-      var colontmp__570426202 = 0;
-      colontmp__570426202 = subInt(m_754976319, 1);
-      var i_570426203 = 0;
+      var colontmp__570426287 = 0;
+      colontmp__570426287 = subInt(m_754976319, 1);
+      var i_570426288 = 0;
       Label2: {
           Label3: while (true) {
-          if (!(i_570426203 < colontmp__570426202)) break Label3;
-            i_754976339 = i_570426203;
+          if (!(i_570426288 < colontmp__570426287)) break Label3;
+            i_754976339 = i_570426288;
             a_p0[chckIndx(sub_p1[chckIndx(i_754976339, 0, (sub_p1).length - 1)], 0, (a_p0).length - 1)] = subInt(subInt(m_754976319, 1), i_754976339);
-            i_570426203 = addInt(i_570426203, 1);
+            i_570426288 = addInt(i_570426288, 1);
           }
       };
     };
@@ -1263,20 +1402,20 @@ function nsuReplaceStr(s_p0, sub_p1, by_p2) {
 }
 
 function esc_u0__pocket(s_p0) {
-  var result_570425890 = [];
+  var result_570425955 = [];
 
-    result_570425890 = nimCopy(null, nsuReplaceStr(nsuReplaceStr(nsuReplaceStr(nsuReplaceStr(s_p0, [38], [38,97,109,112,59]), [60], [38,108,116,59]), [62], [38,103,116,59]), [34], [38,113,117,111,116,59]), NTI33554449);
+    result_570425955 = nimCopy(null, nsuReplaceStr(nsuReplaceStr(nsuReplaceStr(nsuReplaceStr(s_p0, [38], [38,97,109,112,59]), [60], [38,108,116,59]), [62], [38,103,116,59]), [34], [38,113,117,111,116,59]), NTI33554449);
 
-  return result_570425890;
+  return result_570425955;
 
 }
 
 function linha_u0__pocket(rotulo_p0, valor_p1) {
-  var result_570425898 = [];
+  var result_570425963 = [];
 
-    result_570425898 = nimCopy(null, ([60,100,105,118,32,99,108,97,115,115,61,34,108,105,110,104,97,34,62,60,115,112,97,110,62]).concat(esc_u0__pocket(rotulo_p0),[60,47,115,112,97,110,62,60,115,116,114,111,110,103,62],esc_u0__pocket(valor_p1),[60,47,115,116,114,111,110,103,62,60,47,100,105,118,62]), NTI33554449);
+    result_570425963 = nimCopy(null, ([60,100,105,118,32,99,108,97,115,115,61,34,108,105,110,104,97,34,62,60,115,112,97,110,62]).concat(esc_u0__pocket(rotulo_p0),[60,47,115,112,97,110,62,60,115,116,114,111,110,103,62],esc_u0__pocket(valor_p1),[60,47,115,116,114,111,110,103,62,60,47,100,105,118,62]), NTI33554449);
 
-  return result_570425898;
+  return result_570425963;
 
 }
 
@@ -1307,18 +1446,18 @@ function nsuformatBiggestFloat(f_p0, format_p1, precision_p2, decimalSep_p3) {
     
     Label1: {
       var i_754976863 = 0;
-      var colontmp__570426209 = 0;
-      colontmp__570426209 = (result_754976856).length;
-      var i_570426210 = 0;
+      var colontmp__570426294 = 0;
+      colontmp__570426294 = (result_754976856).length;
+      var i_570426295 = 0;
       Label2: {
           Label3: while (true) {
-          if (!(i_570426210 < colontmp__570426209)) break Label3;
-            i_754976863 = i_570426210;
-            if ((ConstSet4[result_754976856[chckIndx(i_754976863, 0, (result_754976856).length - 1)]] != undefined)) {
+          if (!(i_570426295 < colontmp__570426294)) break Label3;
+            i_754976863 = i_570426295;
+            if ((ConstSet6[result_754976856[chckIndx(i_754976863, 0, (result_754976856).length - 1)]] != undefined)) {
             result_754976856[chckIndx(i_754976863, 0, (result_754976856).length - 1)] = decimalSep_p3;
             }
             
-            i_570426210 = addInt(i_570426210, 1);
+            i_570426295 = addInt(i_570426295, 1);
           }
       };
     };
@@ -1337,31 +1476,31 @@ function nsuformatFloat(f_p0, format_p1, precision_p2, decimalSep_p3) {
 }
 
 function fmtBytes_u0__pocket(n_p0) {
-  var result_570425893 = [];
+  var result_570425958 = [];
 
   BeforeRet: {
     if ((n_p0 < 1024)) {
-    result_570425893 = nimCopy(null, (HEX24_u1__systemZdollars(n_p0)).concat([32,98,121,116,101,115]), NTI33554449);
+    result_570425958 = nimCopy(null, (HEX24_u1__systemZdollars(n_p0)).concat([32,98,121,116,101,115]), NTI33554449);
     break BeforeRet;
     }
     
-    var kb_570425894 = (n_p0 / 1024.0);
-    if ((kb_570425894 < 1024.0)) {
-    result_570425893 = nimCopy(null, (nsuReplaceStr(nsuformatFloat(kb_570425894, 1, 1, 46), [46], [44])).concat([32,75,66]), NTI33554449);
+    var kb_570425959 = (n_p0 / 1024.0);
+    if ((kb_570425959 < 1024.0)) {
+    result_570425958 = nimCopy(null, (nsuReplaceStr(nsuformatFloat(kb_570425959, 1, 1, 46), [46], [44])).concat([32,75,66]), NTI33554449);
     break BeforeRet;
     }
     
-    result_570425893 = nimCopy(null, (nsuReplaceStr(nsuformatFloat((kb_570425894 / 1024.0), 1, 2, 46), [46], [44])).concat([32,77,66]), NTI33554449);
+    result_570425958 = nimCopy(null, (nsuReplaceStr(nsuformatFloat((kb_570425959 / 1024.0), 1, 2, 46), [46], [44])).concat([32,77,66]), NTI33554449);
   };
 
-  return result_570425893;
+  return result_570425958;
 
 }
 
 function nsuToLowerAsciiChar(c_p0) {
   var result_754974795 = 0;
 
-    if ((ConstSet5[c_p0] != undefined)) {
+    if ((ConstSet7[c_p0] != undefined)) {
     result_754974795 = (c_p0 ^ 32);
     }
     else {
@@ -1379,15 +1518,15 @@ function nsuToLowerAsciiStr(s_p0) {
     result_754974805 = nimCopy(null, mnewString(chckRange((s_p0).length, 0, 2147483647)), NTI33554449);
     Label1: {
       var iHEX60gensym7_754974811 = 0;
-      var colontmp__570426213 = 0;
-      colontmp__570426213 = subInt((s_p0).length, 1);
-      var res_570426214 = 0;
+      var colontmp__570426298 = 0;
+      colontmp__570426298 = subInt((s_p0).length, 1);
+      var res_570426299 = 0;
       Label2: {
           Label3: while (true) {
-          if (!(res_570426214 <= colontmp__570426213)) break Label3;
-            iHEX60gensym7_754974811 = res_570426214;
+          if (!(res_570426299 <= colontmp__570426298)) break Label3;
+            iHEX60gensym7_754974811 = res_570426299;
             result_754974805[chckIndx(iHEX60gensym7_754974811, 0, (result_754974805).length - 1)] = nsuToLowerAsciiChar(s_p0[chckIndx(iHEX60gensym7_754974811, 0, (s_p0).length - 1)]);
-            res_570426214 = addInt(res_570426214, 1);
+            res_570426299 = addInt(res_570426299, 1);
           }
       };
     };
@@ -1430,30 +1569,30 @@ function contains_u25__pureZstrutils(s_p0, sub_p1) {
 }
 
 function pareceHtml_u0__pocket(s_p0) {
-  var result_570425920 = false;
+  var result_570425985 = false;
 
-    var t_570425921 = nsuToLowerAsciiStr(nsuStrip(s_p0, true, true, ConstSet6));
-    result_570425920 = ((nsuStartsWith(t_570425921, [60,33,100,111,99,116,121,112,101]) || nsuStartsWith(t_570425921, [60,104,116,109,108])) || ((contains_u25__pureZstrutils(t_570425921, [60]) && contains_u25__pureZstrutils(t_570425921, [62])) && ((((((contains_u25__pureZstrutils(t_570425921, [60,112]) || contains_u25__pureZstrutils(t_570425921, [60,100,105,118])) || contains_u25__pureZstrutils(t_570425921, [60,104,49])) || contains_u25__pureZstrutils(t_570425921, [60,104,50])) || contains_u25__pureZstrutils(t_570425921, [60,98,111,100,121])) || contains_u25__pureZstrutils(t_570425921, [60,98,114])) || contains_u25__pureZstrutils(t_570425921, [60,97,32]))));
+    var t_570425986 = nsuToLowerAsciiStr(nsuStrip(s_p0, true, true, ConstSet8));
+    result_570425985 = ((nsuStartsWith(t_570425986, [60,33,100,111,99,116,121,112,101]) || nsuStartsWith(t_570425986, [60,104,116,109,108])) || ((contains_u25__pureZstrutils(t_570425986, [60]) && contains_u25__pureZstrutils(t_570425986, [62])) && ((((((contains_u25__pureZstrutils(t_570425986, [60,112]) || contains_u25__pureZstrutils(t_570425986, [60,100,105,118])) || contains_u25__pureZstrutils(t_570425986, [60,104,49])) || contains_u25__pureZstrutils(t_570425986, [60,104,50])) || contains_u25__pureZstrutils(t_570425986, [60,98,111,100,121])) || contains_u25__pureZstrutils(t_570425986, [60,98,114])) || contains_u25__pureZstrutils(t_570425986, [60,97,32]))));
 
-  return result_570425920;
+  return result_570425985;
 
 }
 
 function mostrarLeitura_u0__pocket(conteudo_p0) {
-    var secao_570425924 = el_u4__pocket([108,101,105,116,117,114,97]);
-    secao_570425924.style.display = "block";
-    var quadro_570425925 = el_u4__pocket([113,117,97,100,114,111]);
-    var texto_570425926 = el_u4__pocket([108,101,105,116,117,114,97,45,116,101,120,116,111]);
+    var secao_570425989 = el_u4__pocket([108,101,105,116,117,114,97]);
+    secao_570425989.style.display = "block";
+    var quadro_570425990 = el_u4__pocket([113,117,97,100,114,111]);
+    var texto_570425991 = el_u4__pocket([108,101,105,116,117,114,97,45,116,101,120,116,111]);
     if (pareceHtml_u0__pocket(conteudo_p0)) {
-    quadro_570425925.style.display = "block";
-    texto_570425926.style.display = "none";
-    quadro_570425925.srcdoc = toJSStr(conteudo_p0);
+    quadro_570425990.style.display = "block";
+    texto_570425991.style.display = "none";
+    quadro_570425990.srcdoc = toJSStr(conteudo_p0);
     el_u4__pocket([108,101,105,116,117,114,97,45,110,111,116,97]).textContent = "HTML desempacotado em quadro isolado (sandbox, sem scripts).";
     }
     else {
-      quadro_570425925.style.display = "none";
-      texto_570425926.style.display = "block";
-      texto_570425926.textContent = toJSStr(conteudo_p0);
+      quadro_570425990.style.display = "none";
+      texto_570425991.style.display = "block";
+      texto_570425991.textContent = toJSStr(conteudo_p0);
       el_u4__pocket([108,101,105,116,117,114,97,45,110,111,116,97]).textContent = "Texto desempacotado do link, sem sair do seu aparelho.";
     }
     
@@ -1462,58 +1601,58 @@ function mostrarLeitura_u0__pocket(conteudo_p0) {
   
 }
 async function empacotar_u0__pocket() {
-  var result_570425978 = null;
+  var result_570426043 = null;
 
   BeforeRet: {
-    var saida_570425984 = el_u4__pocket([114,101,115,117,108,116,97,100,111]);
-    var conteudo_570425985 = cstrToNimstr(el_u4__pocket([101,110,116,114,97,100,97]).value);
-    if (((nsuStrip(conteudo_570425985, true, true, ConstSet3)).length == 0)) {
-    saida_570425984.innerHTML = "<p class=\"erro\">Cole um texto ou HTML primeiro.</p>";
-    result_570425978 = undefined;
+    var saida_570426049 = el_u4__pocket([114,101,115,117,108,116,97,100,111]);
+    var conteudo_570426050 = cstrToNimstr(el_u4__pocket([101,110,116,114,97,100,97]).value);
+    if (((nsuStrip(conteudo_570426050, true, true, ConstSet5)).length == 0)) {
+    saida_570426049.innerHTML = "<p class=\"erro\">Cole um texto ou HTML primeiro.</p>";
+    result_570426043 = undefined;
     break BeforeRet;
     }
     
     if (!((typeof CompressionStream !== 'undefined' && typeof DecompressionStream !== 'undefined'))) {
-    saida_570425984.innerHTML = "<p class=\"erro\">Este navegador não tem CompressionStream, então não consigo comprimir aqui. Tente um navegador atual.</p>";
-    result_570425978 = undefined;
+    saida_570426049.innerHTML = "<p class=\"erro\">Este navegador não tem CompressionStream, então não consigo comprimir aqui. Tente um navegador atual.</p>";
+    result_570426043 = undefined;
     break BeforeRet;
     }
     
-    var antes_570425986 = new TextEncoder().encode(toJSStr(conteudo_570425985)).length;
-    if ((1000000 < antes_570425986)) {
-    saida_570425984.innerHTML = "<p class=\"erro\">Conteúdo grande demais para um link (limite de 1 MB, igual ao packager do projeto). Cole uma parte menor.</p>";
-    result_570425978 = undefined;
+    var antes_570426051 = new TextEncoder().encode(toJSStr(conteudo_570426050)).length;
+    if ((1000000 < antes_570426051)) {
+    saida_570426049.innerHTML = "<p class=\"erro\">Conteúdo grande demais para um link (limite de 1 MB, igual ao packager do projeto). Cole uma parte menor.</p>";
+    result_570426043 = undefined;
     break BeforeRet;
     }
     
 ++excHandler;
     try {
-    var payload_570425991 = (await empacotarTexto_u0__pocket(conteudo_570425985));
-    var link_570425992 = (cstrToNimstr(location.href.split(String.fromCharCode(35))[0])).concat([35],payload_570425991);
-    var dados_570425993 = separarPayload_u0__pocket(payload_570425991).Field1;
-    var comprimido_570425994 = (b64urlDecodificar_u0__pocket(dados_570425993)).length;
-    var economia_570425995 = ((1.0 - ((link_570425992).length / nimMax(antes_570425986, 1))) * 100.0);
-    el_u4__pocket([108,105,110,107,45,112,111,99,107,101,116]).value = toJSStr(link_570425992);
+    var payload_570426056 = (await empacotarTexto_u0__pocket(conteudo_570426050));
+    var link_570426057 = (cstrToNimstr(location.href.split(String.fromCharCode(35))[0])).concat([35],payload_570426056);
+    var dados_570426058 = separarPayload_u0__pocket(payload_570426056).Field1;
+    var comprimido_570426059 = (b64urlDecodificar_u0__pocket(dados_570426058)).length;
+    var economia_570426060 = ((1.0 - ((link_570426057).length / nimMax(antes_570426051, 1))) * 100.0);
+    el_u4__pocket([108,105,110,107,45,112,111,99,107,101,116]).value = toJSStr(link_570426057);
     el_u4__pocket([99,97,105,120,97,45,108,105,110,107]).style.display = "block";
-    var html_570425996 = (linha_u0__pocket([67,111,110,116,101,195,186,100,111,32,111,114,105,103,105,110,97,108], fmtBytes_u0__pocket(antes_570425986))).concat(linha_u0__pocket([67,111,109,112,114,105,109,105,100,111,32,40,100,101,102,108,97,116,101,41], fmtBytes_u0__pocket(comprimido_570425994)),linha_u0__pocket([76,105,110,107,32,112,111,99,107,101,116,32,105,110,116,101,105,114,111], fmtBytes_u0__pocket((link_570425992).length)));
-    if ((0.0 < economia_570425995)) {
-    nimAddStrStr(html_570425996, linha_u0__pocket([69,99,111,110,111,109,105,97,32,99,111,110,116,114,97,32,111,32,111,114,105,103,105,110,97,108], (nsuReplaceStr(nsuformatFloat(economia_570425995, 1, 1, 46), [46], [44])).concat([37])));;
+    var html_570426061 = (linha_u0__pocket([67,111,110,116,101,195,186,100,111,32,111,114,105,103,105,110,97,108], fmtBytes_u0__pocket(antes_570426051))).concat(linha_u0__pocket([67,111,109,112,114,105,109,105,100,111,32,40,100,101,102,108,97,116,101,41], fmtBytes_u0__pocket(comprimido_570426059)),linha_u0__pocket([76,105,110,107,32,112,111,99,107,101,116,32,105,110,116,101,105,114,111], fmtBytes_u0__pocket((link_570426057).length)));
+    if ((0.0 < economia_570426060)) {
+    nimAddStrStr(html_570426061, linha_u0__pocket([69,99,111,110,111,109,105,97,32,99,111,110,116,114,97,32,111,32,111,114,105,103,105,110,97,108], (nsuReplaceStr(nsuformatFloat(economia_570426060, 1, 1, 46), [46], [44])).concat([37])));;
     }
     else {
-    nimAddStrStr(html_570425996, makeNimstrLit("<p class=\"nota\">Texto pequeno: o link fica maior que o original. PocketWeb compensa em p\xC3\xA1gina/texto maior e repetitivo.</p>"));;
+    nimAddStrStr(html_570426061, makeNimstrLit("<p class=\"nota\">Texto pequeno: o link fica maior que o original. PocketWeb compensa em p\xC3\xA1gina/texto maior e repetitivo.</p>"));;
     }
     
-    nimAddStrStr(html_570425996, makeNimstrLit("<p class=\"ok\">Pronto: quem abrir esse link v\xC3\xAA o conte\xC3\xBAdo desempacotado na hora, sem servidor no meio.</p>"));;
-    saida_570425984.innerHTML = toJSStr(html_570425996);
-    mostrarLeitura_u0__pocket(conteudo_570425985);
+    nimAddStrStr(html_570426061, makeNimstrLit("<p class=\"ok\">Pronto: quem abrir esse link v\xC3\xAA o conte\xC3\xBAdo desempacotado na hora, sem servidor no meio.</p>"));;
+    saida_570426049.innerHTML = toJSStr(html_570426061);
+    mostrarLeitura_u0__pocket(conteudo_570426050);
 --excHandler;
 } catch (EXCEPTION) {
  var prevJSError = lastJSError;
  lastJSError = EXCEPTION;
  --excHandler;
     if (lastJSError && (isObj(lastJSError.m_type, NTI33555177))) {
-    var e_570425997 = getCurrentException();
-    saida_570425984.innerHTML = toJSStr(([60,112,32,99,108,97,115,115,61,34,101,114,114,111,34,62,70,97,108,104,111,117,32,97,111,32,101,109,112,97,99,111,116,97,114,58,32]).concat(esc_u0__pocket(e_570425997.message),[60,47,112,62]));
+    var e_570426062 = getCurrentException();
+    saida_570426049.innerHTML = toJSStr(([60,112,32,99,108,97,115,115,61,34,101,114,114,111,34,62,70,97,108,104,111,117,32,97,111,32,101,109,112,97,99,111,116,97,114,58,32]).concat(esc_u0__pocket(e_570426062.message),[60,47,112,62]));
     }
     else {
     	reraiseException();
@@ -1521,38 +1660,38 @@ async function empacotar_u0__pocket() {
     lastJSError = prevJSError;
     } finally {
     }
-    result_570425978 = undefined;
+    result_570426043 = undefined;
     break BeforeRet;
   };
 
-  return result_570425978;
+  return result_570426043;
 
 }
 async function buscarUrl_u0__pocket() {
-  var result_570426017 = null;
+  var result_570426082 = null;
 
   BeforeRet: {
-    var saida_570426023 = el_u4__pocket([114,101,115,117,108,116,97,100,111]);
-    var url_570426024 = nsuStrip(cstrToNimstr(el_u4__pocket([117,114,108]).value), true, true, ConstSet7);
-    if (!((nsuStartsWith(url_570426024, [104,116,116,112,58,47,47]) || nsuStartsWith(url_570426024, [104,116,116,112,115,58,47,47])))) {
-    saida_570426023.innerHTML = "<p class=\"erro\">Escreva uma URL começando com https://</p>";
-    result_570426017 = undefined;
+    var saida_570426088 = el_u4__pocket([114,101,115,117,108,116,97,100,111]);
+    var url_570426089 = nsuStrip(cstrToNimstr(el_u4__pocket([117,114,108]).value), true, true, ConstSet9);
+    if (!((nsuStartsWith(url_570426089, [104,116,116,112,58,47,47]) || nsuStartsWith(url_570426089, [104,116,116,112,115,58,47,47])))) {
+    saida_570426088.innerHTML = "<p class=\"erro\">Escreva uma URL começando com https://</p>";
+    result_570426082 = undefined;
     break BeforeRet;
     }
     
-    saida_570426023.innerHTML = "<p>Buscando a página...</p>";
+    saida_570426088.innerHTML = "<p>Buscando a página...</p>";
 ++excHandler;
     try {
-    var texto_570426029 = cstrToNimstr((await fetch(toJSStr(url_570426024)).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})));
-    el_u4__pocket([101,110,116,114,97,100,97]).value = toJSStr(texto_570426029);
-    saida_570426023.innerHTML = toJSStr(([60,112,32,99,108,97,115,115,61,34,111,107,34,62,80,195,161,103,105,110,97,32,98,117,115,99,97,100,97,32,40]).concat(fmtBytes_u0__pocket(new TextEncoder().encode(toJSStr(texto_570426029)).length),[41,46,32,65,103,111,114,97,32,116,111,113,117,101,32,101,109,32,69,109,112,97,99,111,116,97,114,46,60,47,112,62]));
+    var texto_570426094 = cstrToNimstr((await fetch(toJSStr(url_570426089)).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text()})));
+    el_u4__pocket([101,110,116,114,97,100,97]).value = toJSStr(texto_570426094);
+    saida_570426088.innerHTML = toJSStr(([60,112,32,99,108,97,115,115,61,34,111,107,34,62,80,195,161,103,105,110,97,32,98,117,115,99,97,100,97,32,40]).concat(fmtBytes_u0__pocket(new TextEncoder().encode(toJSStr(texto_570426094)).length),[41,46,32,65,103,111,114,97,32,116,111,113,117,101,32,101,109,32,69,109,112,97,99,111,116,97,114,46,60,47,112,62]));
 --excHandler;
 } catch (EXCEPTION) {
  var prevJSError = lastJSError;
  lastJSError = EXCEPTION;
  --excHandler;
     if (lastJSError && (isObj(lastJSError.m_type, NTI33555177))) {
-    saida_570426023.innerHTML = "<p class=\"erro\">O navegador não deixou buscar essa URL direto (bloqueio CORS do site de origem, comum). Abra a página, copie o texto ou o HTML e cole aqui em cima que empacota do mesmo jeito, sem servidor.</p>";
+    saida_570426088.innerHTML = "<p class=\"erro\">O navegador não deixou buscar essa URL direto (bloqueio CORS do site de origem, comum). Abra a página, copie o texto ou o HTML e cole aqui em cima que empacota do mesmo jeito, sem servidor.</p>";
     }
     else {
     	reraiseException();
@@ -1560,21 +1699,21 @@ async function buscarUrl_u0__pocket() {
     lastJSError = prevJSError;
     } finally {
     }
-    result_570426017 = undefined;
+    result_570426082 = undefined;
     break BeforeRet;
   };
 
-  return result_570426017;
+  return result_570426082;
 
 }
 async function copiarLink_u0__pocket() {
-  var result_570426049 = null;
+  var result_570426114 = null;
 
   BeforeRet: {
-    var campo_570426055 = el_u4__pocket([108,105,110,107,45,112,111,99,107,101,116]);
+    var campo_570426120 = el_u4__pocket([108,105,110,107,45,112,111,99,107,101,116]);
 ++excHandler;
     try {
-    ((await navigator.clipboard.writeText(campo_570426055.value)));
+    ((await navigator.clipboard.writeText(campo_570426120.value)));
     el_u4__pocket([114,101,115,117,108,116,97,100,111]).innerHTML = "<p class=\"ok\">Link pocket copiado.</p>";
 --excHandler;
 } catch (EXCEPTION) {
@@ -1591,85 +1730,85 @@ async function copiarLink_u0__pocket() {
     lastJSError = prevJSError;
     } finally {
     }
-    result_570426049 = undefined;
+    result_570426114 = undefined;
     break BeforeRet;
   };
 
-  return result_570426049;
+  return result_570426114;
 
 }
 
 function miniaturizar_u0__pocket(entrada_p0) {
-  var result_570425881 = [];
+  var result_570425946 = [];
 
-    var ultimoEspaco_570425882 = false;
+    var ultimoEspaco_570425947 = false;
     Label1: {
-      var c_570425883 = 0;
-      var i_570426217 = 0;
-      var L_570426218 = (entrada_p0).length;
+      var c_570425948 = 0;
+      var i_570426302 = 0;
+      var L_570426303 = (entrada_p0).length;
       Label2: {
           Label3: while (true) {
-          if (!(i_570426217 < L_570426218)) break Label3;
-            c_570425883 = entrada_p0[chckIndx(i_570426217, 0, (entrada_p0).length - 1)];
-            if ((ConstSet8[c_570425883] != undefined)) {
-            if (!(ultimoEspaco_570425882)) {
-            addChar(result_570425881, 32);;
+          if (!(i_570426302 < L_570426303)) break Label3;
+            c_570425948 = entrada_p0[chckIndx(i_570426302, 0, (entrada_p0).length - 1)];
+            if ((ConstSet10[c_570425948] != undefined)) {
+            if (!(ultimoEspaco_570425947)) {
+            addChar(result_570425946, 32);;
             }
             
-            ultimoEspaco_570425882 = true;
+            ultimoEspaco_570425947 = true;
             }
             else {
-              addChar(result_570425881, c_570425883);;
-              ultimoEspaco_570425882 = false;
+              addChar(result_570425946, c_570425948);;
+              ultimoEspaco_570425947 = false;
             }
             
-            i_570426217 += 1;
-            if (!(((entrada_p0).length == L_570426218))) {
+            i_570426302 += 1;
+            if (!(((entrada_p0).length == L_570426303))) {
             failedAssertImpl_u0__stdZassertions(makeNimstrLit("iterators.nim(285, 11) `len(a) == L` the length of the string changed while iterating over it"));
             }
             
           }
       };
     };
-    result_570425881 = nimCopy(null, nsuStrip(result_570425881, true, true, ConstSet9), NTI33554449);
+    result_570425946 = nimCopy(null, nsuStrip(result_570425946, true, true, ConstSet11), NTI33554449);
 
-  return result_570425881;
+  return result_570425946;
 
 }
 
 function calcularMini_u0__pocket() {
     var Temporary1;
 
-    var entrada_570426061 = cstrToNimstr(el_u4__pocket([99,97,108,99,45,101,110,116,114,97,100,97]).value);
-    var saida_570426062 = miniaturizar_u0__pocket(entrada_570426061);
-    var antes_570426063 = new TextEncoder().encode(toJSStr(entrada_570426061)).length;
-    var depois_570426064 = new TextEncoder().encode(toJSStr(saida_570426062)).length;
-    if ((0 < antes_570426063)) {
-    Temporary1 = ((1.0 - (depois_570426064 / antes_570426063)) * 100.0);
+    var entrada_570426126 = cstrToNimstr(el_u4__pocket([99,97,108,99,45,101,110,116,114,97,100,97]).value);
+    var saida_570426127 = miniaturizar_u0__pocket(entrada_570426126);
+    var antes_570426128 = new TextEncoder().encode(toJSStr(entrada_570426126)).length;
+    var depois_570426129 = new TextEncoder().encode(toJSStr(saida_570426127)).length;
+    if ((0 < antes_570426128)) {
+    Temporary1 = ((1.0 - (depois_570426129 / antes_570426128)) * 100.0);
     }
     else {
     Temporary1 = 0.0;
     }
     
-    var economia_570426065 = Temporary1;
-    el_u4__pocket([99,97,108,99,45,114,101,115,117,108,116,97,100,111]).innerHTML = toJSStr((linha_u0__pocket([65,110,116,101,115], fmtBytes_u0__pocket(antes_570426063))).concat(linha_u0__pocket([77,105,110,105,97,116,117,114,105,122,97,100,111], fmtBytes_u0__pocket(depois_570426064)),linha_u0__pocket([69,99,111,110,111,109,105,97], (nsuReplaceStr(nsuformatFloat(economia_570426065, 1, 1, 46), [46], [44])).concat([37])),[60,112,114,101,62],esc_u0__pocket(saida_570426062),[60,47,112,114,101,62]));
+    var economia_570426130 = Temporary1;
+    el_u4__pocket([99,97,108,99,45,114,101,115,117,108,116,97,100,111]).innerHTML = toJSStr((linha_u0__pocket([65,110,116,101,115], fmtBytes_u0__pocket(antes_570426128))).concat(linha_u0__pocket([77,105,110,105,97,116,117,114,105,122,97,100,111], fmtBytes_u0__pocket(depois_570426129)),linha_u0__pocket([69,99,111,110,111,109,105,97], (nsuReplaceStr(nsuformatFloat(economia_570426130, 1, 1, 46), [46], [44])).concat([37])),[60,112,114,101,62],esc_u0__pocket(saida_570426127),[60,47,112,114,101,62]));
 
   
 }
 async function abrirDoHash_u0__pocket() {
-  var result_570425930 = null;
+  var result_570425995 = null;
 
   BeforeRet: {
-    var h_570425936 = cstrToNimstr((location['hash']));
-    if (!(nsuStartsWith(h_570425936, [35,118,50,59]))) {
-    result_570425930 = undefined;
+    var h_570426001 = cstrToNimstr((location['hash']));
+    if (!(nsuStartsWith(h_570426001, [35,118,50,59]))) {
+    result_570425995 = undefined;
     break BeforeRet;
     }
     
 ++excHandler;
     try {
-    var conteudo_570425941 = (await desempacotarPayload_u0__pocket(h_570425936));
-    mostrarLeitura_u0__pocket(conteudo_570425941);
+    var conteudo_570426006 = (await desempacotarPayload_u0__pocket(h_570426001));
+    mostrarLeitura_u0__pocket(conteudo_570426006);
     el_u4__pocket([108,101,105,116,117,114,97]).scrollIntoView({behavior:'smooth'});
 --excHandler;
 } catch (EXCEPTION) {
@@ -1677,9 +1816,9 @@ async function abrirDoHash_u0__pocket() {
  lastJSError = EXCEPTION;
  --excHandler;
     if (lastJSError && (isObj(lastJSError.m_type, NTI33555177))) {
-    var e_570425942 = getCurrentException();
+    var e_570426007 = getCurrentException();
     el_u4__pocket([108,101,105,116,117,114,97]).style.display = "block";
-    el_u4__pocket([108,101,105,116,117,114,97,45,110,111,116,97]).textContent = toJSStr(([78,195,163,111,32,100,101,117,32,112,97,114,97,32,97,98,114,105,114,32,101,115,116,101,32,108,105,110,107,32,112,111,99,107,101,116,58,32]).concat(e_570425942.message));
+    el_u4__pocket([108,101,105,116,117,114,97,45,110,111,116,97]).textContent = toJSStr(([78,195,163,111,32,100,101,117,32,112,97,114,97,32,97,98,114,105,114,32,101,115,116,101,32,108,105,110,107,32,112,111,99,107,101,116,58,32]).concat(e_570426007.message));
     }
     else {
     	reraiseException();
@@ -1687,11 +1826,11 @@ async function abrirDoHash_u0__pocket() {
     lastJSError = prevJSError;
     } finally {
     }
-    result_570425930 = undefined;
+    result_570425995 = undefined;
     break BeforeRet;
   };
 
-  return result_570425930;
+  return result_570425995;
 
 }
 

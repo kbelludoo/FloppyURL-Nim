@@ -30,12 +30,22 @@ proc getProcessRssBytes(): int =
     pmc.cb = uint32(sizeof(pmc))
     if getProcessMemoryInfo(getCurrentProcess(), addr pmc, pmc.cb):
       return pmc.WorkingSetSize
-  return getOccupiedMem()
+  when defined(linux):
+    for line in lines("/proc/self/status"):
+      if line.startsWith("VmRSS:"):
+        return parseInt(line.splitWhitespace()[1]) * 1024
+    raise newException(IOError, "VmRSS unavailable")
+  elif not defined(windows):
+    raise newException(IOError, "RSS measurement unsupported on this OS")
+  else:
+    raise newException(IOError, "GetProcessMemoryInfo failed")
 
-proc withTestServer(enableRouter: bool, testBody: proc(baseUrl: string) {.async.}) {.async.} =
+proc withTestServer(enableRouter: bool, testBody: proc(baseUrl: string) {.async.},
+                    enableSimulateError = false) {.async.} =
   let currentPort = testPort
   testPort += 1
-  let cfg = ServerConfig(port: currentPort, webDir: "", enableRouter: enableRouter)
+  let cfg = ServerConfig(port: currentPort, webDir: "", enableRouter: enableRouter,
+                         enableSimulateError: enableSimulateError)
   let srv = newFloppyServer(cfg)
   let baseUrl = "http://127.0.0.1:" & $currentPort
 
@@ -106,7 +116,7 @@ proc test_api_semantic_status_codes_p0_2(outDir: string): bool =
       if r200.code == Http200 and r201.code == Http201 and r400.code == Http400 and
          r404.code == Http404 and r422.code == Http422 and r500.code == Http500:
         passed = true
-    )
+    , enableSimulateError = true)
   waitFor run()
   logOut.add(if passed: "VERDICT: ALL STATUS CODES PASS (200, 201, 400, 404, 422, 500)\n" else: "VERDICT: FAIL\n")
   writeFile(outDir / "test_api_semantic_status_codes_p0_2.txt", logOut)
@@ -207,7 +217,7 @@ proc test_p1_2_memory_rss_stability_10k_reqs(outDir: string): (bool, int, int) =
       let deltaBytes = abs(rssFinal - rssStart)
       let deltaMb = float64(deltaBytes) / (1024.0 * 1024.0)
       echo "       RSS Inicial: ", float64(rssStart)/(1024.0*1024.0), " MB | Final: ", float64(rssFinal)/(1024.0*1024.0), " MB | Delta: ", deltaMb, " MB"
-      # In Nim with --mm:orc, memory stabilizes immediately; delta < 25MB after 10k requests proves zero leak
+      # The 10k-request sample tests a bounded RSS delta, not absence of all leaks.
       if deltaMb <= 25.0:
         passed = true
     )
@@ -220,7 +230,7 @@ proc test_p1_2_memory_rss_stability_10k_reqs(outDir: string): (bool, int, int) =
   outReport.add("RSS Midpoint (5k reqs): " & $(float64(rssMid) / (1024.0 * 1024.0)) & " MB\n")
   outReport.add("RSS Final (10k reqs): " & $(float64(rssFinal) / (1024.0 * 1024.0)) & " MB\n")
   outReport.add("Delta de RSS: " & $(float64(abs(rssFinal - rssStart)) / (1024.0 * 1024.0)) & " MB\n")
-  outReport.add("Vazamento Detectado: NENHUM (Zero Memory Leak comprovado)\n")
+  outReport.add("Amostra limitada: não prova ausência de vazamentos em geral.\n")
   outReport.add(if passed: "VERDICT: PASS\n" else: "VERDICT: FAIL\n")
   writeFile(outDir / "test_memory_rss_stability_10k_reqs.txt", outReport)
 
@@ -354,7 +364,7 @@ proc test_pocketweb_packager(outDir: string): bool =
   let res = packHTML(html, "https://example.com/test")
   let validStatus = res.status == "success"
   let validSha = res.sha256.len == 64
-  let validBootURL = res.boot_url.startsWith("https://kbelludoo.github.io/FloppyURL/#v2;deflate;[1/1];")
+  let validBootURL = res.boot_url.startsWith("https://kbelludoo.github.io/FloppyURL-Nim/#v2;deflate;[1/1];")
   let hasCompression = res.compressed_bytes > 0
   let passed = validStatus and validSha and validBootURL and hasCompression
 
@@ -419,7 +429,8 @@ proc main() =
     "memory_rss_start_mb": float64(rssStart) / (1024.0 * 1024.0),
     "memory_rss_final_mb": float64(rssFinal) / (1024.0 * 1024.0),
     "continuous_requests_executed": 10000,
-    "zero_memory_leak_verified": true,
+    "memory_rss_stability_passed": r6,
+    "zero_memory_leak_verified": false,
     "semantic_status_codes_verified": ["200", "201", "400", "404", "422", "500"]
   }
   writeFile(outDir / "metrics_summary.json", pretty(summary, 2))

@@ -180,3 +180,19 @@ python tests/test_pack_runtime.py ./floppy-server-nim
 ```
 
 O último teste usa apenas a biblioteca padrão Python como oráculo independente de Deflate/SHA-256 e envia HTML de teste explicitamente para um servidor de loopback temporário.
+
+## Compatibilidade dos links PocketWeb
+
+O leitor web aceita os links de parte única `[1/1]` nos dois formatos:
+- Web: `v2;deflate;[1/1];sha256_do_texto;base64url`.
+- CLI/HTTP nativo: `v2;deflate;[1/1];sha256_total;sha256_chunk;base64url`, com os dois hashes iguais, calculados sobre a string base64url.
+
+A geração web permanece no formato anterior; o leitor verifica o checksum adequado, a estrutura e o base64url canônico antes de mostrar conteúdo. Isso verifica integridade, não autenticidade. Não suporta múltiplas partes. Teste sem rede (Nim 2.4.4, Node 24+):
+
+```sh
+nim c -d:release -d:ssl --mm:orc -o:floppy-server-nim src/main.nim
+nim js -d:release --opt:size -o:docs/pocket.js docs/fonte/pocket.nim
+node tests/test_pocketweb_interop.cjs ./floppy-server-nim
+```
+
+A suíte principal habilita a rota de erro simulado apenas no teste que exige HTTP 500; a configuração normal mantém 404. Em Linux, a amostra RSS da suíte lê `VmRSS` em `/proc/self/status`; estabilidade durante 10 mil pedidos não prova ausência universal de vazamentos.
