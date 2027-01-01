@@ -160,6 +160,38 @@ Assertions validated:
 
 ---
 
+## 🔎 Busca com país/idioma e pesquisa completa
+
+A busca (`/search`, Bing pelo próprio Floppy) aceita país e idioma do
+mercado de busca. Sem os parâmetros, a resposta é a lista de sempre
+`[{title, snippet, url}]` em br/pt-BR. Com eles, a resposta vira um
+objeto com `consulta`, `pais`, `idioma` e `resultados`:
+
+```sh
+curl "http://127.0.0.1:8888/search?q=linguagem+nim&pais=us&idioma=en-US"
+```
+
+O modo pesquisa completa busca e já lê as primeiras páginas pelo mesmo
+caminho validado do `/mini` (só http/https público, DNS e redirect
+revalidados, sem executar JavaScript), devolvendo o texto
+miniaturizado de cada resultado numa chamada só — pensado para uma IA
+consumir sem abrir página por página:
+
+```sh
+curl "http://127.0.0.1:8888/pesquisa?q=linguagem+nim&pais=br&idioma=pt-BR&n=3"
+```
+
+Resposta: `consulta`, `pais`, `idioma`, `total_resultados`,
+`limite_bytes`, `bytes_resposta` (tamanho real do JSON) e
+`resultados[]` com `titulo`, `url`, `trecho`, `status`
+(`ok`/`sem_texto`/`erro`), `texto`, `bytes_pagina` e `erro` quando
+houver. Falha numa página não derruba a pesquisa. Limites: `n` de 1 a
+5 (padrão 3), texto de até 4.000 caracteres por resultado, resposta
+total de até 20.000 bytes, e a pesquisa conta busca + páginas no teto
+de 60 buscas/minuto. País/idioma/`n` inválidos devolvem HTTP 400 sem
+buscar. A página de busca do Floppy tem os campos de país/idioma e a
+caixa "Pesquisa completa".
+
 ## 📄 License
 MIT License.
 
