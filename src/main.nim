@@ -5,6 +5,7 @@ import std/[os, strutils, asyncdispatch, json]
 import server
 import rtk
 import packager
+import reader
 
 proc printBanner(port: int, webDir: string, router: bool) =
   echo "================================================================================"
@@ -37,6 +38,20 @@ proc main() =
   var packURL = ""
 
   let args = commandLineParams()
+  if "--read" in args or "-read" in args:
+    var response: JsonNode
+    if args.len != 1:
+      response = readerError("--read must be the only argument")
+    else:
+      try:
+        response = readSnapshot(parseJson(readBounded(stdin)),
+          proc(url: string): bool = validatePublicUrlSyntax(url)[0])
+      except CatchableError:
+        # Do not expose raw JSON, paths, or snippets from failed input.
+        response = readerError("invalid or oversized reader input")
+    echo $response
+    if not response["ok"].getBool: quit(1)
+    return
   var i = 0
   while i < args.len:
     let arg = args[i]
