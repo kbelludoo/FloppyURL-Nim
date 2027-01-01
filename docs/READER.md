@@ -114,7 +114,8 @@ Para uma pergunta específica, envie `"view":"answer"` e
 o texto em trechos, normaliza termos (inclusive acentos), ignora palavras
 de ligação comuns em português/inglês e ranqueia lexicalmente pela
 cobertura e raridade dos termos. Retorna **até quatro trechos**, com
-limite menor em páginas curtas, offsets em bytes UTF-8 do texto extraído,
+limite menor em páginas curtas, offsets em bytes UTF-8 do texto extraído
+(exceto CSV, veja a seção específica abaixo),
 hash do snapshot e hash do texto extraído. Não gera resposta factual nem
 afirma que todos os fatos da pergunta estão presentes. Se não houver
 termo relevante, `evidence_found=false`; mesmo quando verdadeiro,
@@ -166,3 +167,20 @@ São heurísticas de identificação de números e unidades comuns, sem
 arredondar, inferir ou produzir respostas; não é avaliação semântica
 de contratos, estatísticas ou versões. Se a fonte usa notação diferente
 ou os fatos estão em linhas distintas, um resultado vazio é esperado.
+
+
+### Evidências CSV
+
+No CSV, o modo answer ranqueia registros interpretados pelo parser, não
+texto separado por vírgulas. Sem aspas, `12,8` são duas células; com aspas,
+`"12,8"` é uma célula decimal. Todos os literais numéricos pedidos devem
+ocorrer no mesmo registro, e número com unidade deve estar na mesma
+célula. O resultado contém `record_index` (começa em 1, incluindo o
+cabeçalho quando declarado por `header=present`) e, quando cabível,
+`column_names` limitado. O `text` é uma representação CSV canônica do
+registro, não um recorte de bytes da fonte: não há `start_byte` nem
+`end_byte`. O modo full mantém o CSV original e seu hash; campos
+multilinha entre aspas permanecem em um único registro. Registros
+candidatos acima do orçamento de evidência são omitidos e contados em
+`csv_oversize_records`. Nenhuma afirmação semântica sobre uma célula é
+gerada. Os demais formatos conservam seus offsets em bytes.

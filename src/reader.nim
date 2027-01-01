@@ -440,6 +440,7 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
   var incomplete = false
   var linkBase = url
   var metadata = newJObject()
+  var csvEvidence: CsvEvidenceState
   case format
   of "text":
     st.text = body
@@ -466,6 +467,8 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       return readerError("invalid JSON snapshot")
   of "csv":
     var p: CsvParser
+    let hasHeader = input["content_type"].getStr.toLowerAscii.contains("header=present")
+    if view == "answer": csvEvidence = initCsvEvidence(query)
     try:
       p.open(newStringStream(body), "snapshot")
       defer: p.close()
@@ -474,7 +477,7 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       while p.readRow():
         if rows == 0:
           columns = p.row.len
-          if input["content_type"].getStr.toLowerAscii.contains("header=present"):
+          if hasHeader:
             var header = newJArray()
             for value in p.row:
               if header.len >= 128: break
@@ -483,6 +486,9 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
             metadata["header_truncated"] = %(columns > header.len)
         elif p.row.len != columns: consistent = false
         inc rows
+        if view == "answer":
+          if hasHeader and rows == 1: csvEvidence.setCsvHeader(p.row)
+          else: csvEvidence.addCsvRecord(p.row, rows)
         for value in p.row:
           if value.startsWith("https://") or value.startsWith("http://"):
             addReaderLink(st, value, "", url, allowed)
@@ -542,8 +548,9 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       for i in 0 ..< 128: linkOut.add(st.links[i])
       st.linkLimit = true
   if view == "answer":
-    let ranked = rankEvidence(st.text, query)
-    return %*{"schema":"floppy.answer.v1","ok":true,"fetch_performed":false,
+    let ranked = if format == "csv": finishCsvEvidence(csvEvidence)
+                 else: rankEvidence(st.text, query)
+    var answer = %*{"schema":"floppy.answer.v1","ok":true,"fetch_performed":false,
       "source_url":url,"http_status":httpStatus,"content_type":mime,
       "source_bytes":body.len,"source_sha256":computeSHA256(body),
       "extracted_text_sha256":computeSHA256(st.text),"title":title,
@@ -556,6 +563,10 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       "resource_paths":resourcePaths(st.declared,query),
       "declared_path_count":st.declared.len,"view":"answer",
       "answer_generated":false,"offsets":"extracted text, UTF-8 bytes [start,end)"}
+    if format == "csv":
+      answer["offsets"] = %"parsed CSV records, one-based record_index (including declared header); text is canonical CSV, not a source-byte span"
+      answer["csv_oversize_records"] = ranked["csv_oversize_records"]
+    return answer
   %*{"schema": "floppy.reader.v1", "ok": true, "fetch_performed": false,
     "source_url": url, "http_status": httpStatus, "content_type": mime,
     "format": format, "original_content_type": upstream, "format_metadata": metadata,

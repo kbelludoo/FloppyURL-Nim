@@ -283,6 +283,111 @@ proc rankEvidence*(text: string, query: string): JsonNode =
                       else: "matched_in_evidence"),
      "evidence_found": selected.len > 0}
 
+# CSV delimiters have meaning only in the CSV parser. Rank decoded fields
+# independently instead of guessing whether a comma is decimal or a delimiter.
+# Keep at most four candidate rows in memory; numbers in different rows
+# cannot jointly satisfy a query. A canonical row is not a raw byte span.
+type
+  CsvCandidate = object
+    record: int
+    score: float
+    evidence: JsonNode
+  CsvEvidenceState* = object
+    terms, required: seq[string]
+    present: HashSet[string]
+    headerTerms: HashSet[string]
+    header: seq[string]
+    candidates: seq[CsvCandidate]
+    oversize: int
+
+proc initCsvEvidence*(query: string): CsvEvidenceState =
+  result.terms = queryTerms(query)
+  result.required = queryLiterals(query)
+  result.present = initHashSet[string]()
+  result.headerTerms = initHashSet[string]()
+
+proc canonicalCsv(fields: openArray[string]): string =
+  for i, field in fields:
+    if i > 0: result.add ','
+    if field.find({',', '"', '\r', '\n'}) >= 0:
+      result.add '"'
+      result.add field.replace("\"", "\"\"")
+      result.add '"'
+    else:
+      result.add field
+
+proc setCsvHeader*(state: var CsvEvidenceState, fields: openArray[string]) =
+  for field in fields:
+    for term in wordSet(field): state.headerTerms.incl term
+  # Only bounded names, declared explicitly by the MIME header parameter.
+  if fields.len <= 128 and canonicalCsv(fields).len <= MaxPassageBytes:
+    for field in fields: state.header.add field
+
+proc addCsvRecord*(state: var CsvEvidenceState, fields: openArray[string],
+                   record: int) =
+  # Gate numeric candidates before tokenizing their full rows. No need
+  # to build sets of every number/word for rows that cannot match.
+  if state.required.len > 0:
+    var numbers = initHashSet[string]()
+    for field in fields:
+      for n in scanNumbers(field):
+        if n.value in state.required:
+          numbers.incl n.value
+          state.present.incl n.value
+        if n.unit.len > 0:
+          let exact = literal(n)
+          if exact in state.required:
+            numbers.incl exact
+            state.present.incl exact
+    if not includesAll(numbers, state.required): return
+  var terms = initHashSet[string]()
+  for field in fields:
+    for term in wordSet(field): terms.incl term
+  var hit: seq[string]
+  var dataHits = 0
+  for term in state.terms:
+    if term in terms:
+      hit.add term
+      inc dataHits
+    elif term in state.headerTerms:
+      hit.add term
+  if hit.len == 0: return
+  let row = canonicalCsv(fields)
+  if row.len > MaxPassageBytes:
+    inc state.oversize
+    return
+  var c = CsvCandidate(record: record,
+    score: hit.len.float * 10.0 + dataHits.float * 2.0 -
+      row.len.float / 8000.0)
+  c.evidence = %*{"text":row,"record_index":record,
+    "matched_terms":hit,"coverage":hit.len.float / state.terms.len.float,
+    "matched_literals":state.required}
+  if state.header.len > 0 and state.header.len == fields.len:
+    c.evidence["column_names"] = %state.header
+  state.candidates.add c
+  state.candidates.sort(proc(x,y:CsvCandidate): int =
+    let n = cmp(y.score,x.score)
+    if n != 0: n else: cmp(x.record,y.record))
+  if state.candidates.len > MaxEvidence:
+    state.candidates.setLen(MaxEvidence)
+
+proc finishCsvEvidence*(state: CsvEvidenceState): JsonNode =
+  var missing: seq[string]
+  for literal in state.required:
+    if literal notin state.present: missing.add literal
+  var evidence = newJArray()
+  if missing.len == 0:
+    for candidate in state.candidates:
+      evidence.add candidate.evidence
+  %*{"evidence":evidence,"query_terms":state.terms,
+    "query_literals":state.required,"missing_literals":missing,
+    "exact_status":(if missing.len > 0: "missing_literal"
+                    elif state.required.len == 0: "not_requested"
+                    elif evidence.len == 0: "not_coincident"
+                    else: "matched_in_evidence"),
+    "evidence_found":evidence.len > 0,
+    "csv_oversize_records":state.oversize}
+
 proc rankPaths*(links, declared: JsonNode, query: string): JsonNode =
   let q = queryTerms(query)
   let required = queryLiterals(query)
