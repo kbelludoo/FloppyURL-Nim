@@ -6,6 +6,7 @@ import server
 import rtk
 import packager
 import reader
+import tubeauth
 
 proc printBanner(port: int, webDir: string, router: bool) =
   echo "================================================================================"
@@ -38,6 +39,14 @@ proc main() =
   var packURL = ""
 
   let args = commandLineParams()
+  if "-tube-setup-token" in args:
+    # Primeiro acesso do dono: imprime o token uma vez (uso unico).
+    let token = makeSetupToken()
+    if token.len == 0:
+      echo "ERRO ao gerar token"
+      quit(1)
+    echo token
+    quit(0)
   if "--read" in args or "-read" in args:
     var response: JsonNode
     if args.len != 1:
