@@ -53,6 +53,98 @@ proc queryTerms*(query: string): seq[string] =
   result.sort()
   if result.len > MaxTerms: result.setLen(0)
 
+type NumericLexeme = object
+  value, unit: string
+  version: bool
+
+const Units = ["tokens/s", "tok/s", "MiB/s", "GiB/s", "MB/s", "GB/s",
+  "KiB/s", "KB/s", "Gb/s", "Mb/s", "GHz", "MHz", "kHz", "KiB", "MiB",
+  "GiB", "TiB", "KB", "MB", "GB", "TB", "Gb", "Mb", "kb", "ms", "ns",
+  "µs", "μs", "us", "min", "Hz", "s", "%"]
+
+proc asciiWord(c: char): bool =
+  c in {'A'..'Z', 'a'..'z', '0'..'9', '_'} or ord(c) >= 128
+
+proc scanNumbers(s: string): seq[NumericLexeme] =
+  ## Preserve literal spelling rather than guessing locale or converting units.
+  var i = 0
+  while i < s.len:
+    if s[i] notin {'0'..'9'}:
+      inc i
+      continue
+    var start = i
+    let versionPrefix = i > 0 and s[i-1] in {'v','V'} and
+      (i == 1 or not asciiWord(s[i-2]))
+    let signPrefix = i > 0 and s[i-1] in {'+','-'} and
+      (i == 1 or not asciiWord(s[i-2]))
+    if signPrefix: start = i-1
+    let embedded = i > 0 and asciiWord(s[i-1]) and not versionPrefix
+    var separators = 0
+    var dots = 0
+    while i < s.len:
+      if s[i] in {'0'..'9'}:
+        inc i
+      elif i+1 < s.len and s[i] in {'.',','} and s[i+1] in {'0'..'9'}:
+        inc separators
+        if s[i] == '.': inc dots
+        inc i
+      else: break
+    if embedded: continue
+    let version = separators >= 2 and separators == dots
+    # A version suffix is part of the exact literal, not a release alias.
+    if version and i+1 < s.len and s[i] in {'-', '+'} and
+        s[i+1] in {'A'..'Z', 'a'..'z', '0'..'9'}:
+      inc i
+      while i < s.len and s[i] in {'A'..'Z','a'..'z','0'..'9','-','.'}:
+        if s[i] == '.' and (i+1 == s.len or not asciiWord(s[i+1])): break
+        inc i
+    let value = s[start ..< i]
+    var unit = ""
+    if not version:
+      var j = i
+      while j < s.len and s[j] in {' ', '\t'}: inc j
+      # Case is significant: MB and Mb are distinct. Do not match a prefix.
+      for candidate in Units:
+        let after = j + candidate.len
+        if s.continuesWith(candidate, j) and
+            (after == s.len or (not asciiWord(s[after]) and s[after] != '/')):
+          unit = candidate
+          break
+      # Ignore numbers embedded in words unless followed by a recognized unit.
+      if i < s.len and asciiWord(s[i]) and unit.len == 0: continue
+    result.add NumericLexeme(value:value, unit:unit, version:version)
+
+proc literal(n: NumericLexeme): string =
+  if n.unit.len == 0: n.value else: n.value & " " & n.unit
+
+proc queryLiterals*(query: string): seq[string] =
+  var seen = initHashSet[string]()
+  for n in scanNumbers(query):
+    let k = literal(n)
+    if k notin seen:
+      result.add k
+      seen.incl k
+
+proc numericSet(s: string): HashSet[string] =
+  result = initHashSet[string]()
+  for n in scanNumbers(s):
+    result.incl n.value
+    if n.unit.len > 0: result.incl literal(n)
+
+proc includesAll(hay: HashSet[string], required: seq[string]): bool =
+  for needle in required:
+    if needle notin hay: return false
+  true
+
+proc conflicts(s: string, needed: seq[NumericLexeme]): bool =
+  ## Avoid extending an exact-version or exact-unit record into a nearby
+  ## record about a different version/value. This is a conservative
+  ## locality heuristic, never a claim that a sentence asserts a fact.
+  for n in scanNumbers(s):
+    for q in needed:
+      if q.version and n.version and n.value != q.value: return true
+      if q.unit.len > 0 and n.unit == q.unit and n.value != q.value: return true
+
 proc byteBoundary(s: string, p: int): int =
   result = min(p, s.len)
   while result > 0 and result < s.len and (ord(s[result]) and 0xC0) == 0x80:
@@ -76,8 +168,20 @@ proc splitSpans(s: string): seq[Span] =
 proc rankEvidence*(text: string, query: string): JsonNode =
   let q = queryTerms(query)
   let selected = newJArray()
+  let required = queryLiterals(query)
+  let requiredNumbers = scanNumbers(query)
+  var missing: seq[string]
+  if required.len > 0:
+    let allNumbers = numericSet(text)
+    for x in required:
+      if x notin allNumbers: missing.add x
+  if missing.len > 0:
+    return %*{"evidence":selected, "query_terms":q, "query_literals":required,
+      "missing_literals":missing, "exact_status":"missing_literal",
+      "evidence_found":false}
   if q.len == 0:
-    return %*{"evidence": selected, "query_terms": q, "evidence_found": false}
+    return %*{"evidence": selected, "query_terms": q, "query_literals":required,
+      "missing_literals":missing,"exact_status":"not_requested","evidence_found": false}
   let chunks = splitSpans(text)
   var dfs = initTable[string,int]()
   for chunk in chunks:
@@ -90,15 +194,32 @@ proc rankEvidence*(text: string, query: string): JsonNode =
   var candidates: seq[Candidate]
   for i in 0..<chunks.len:
     # Score two to three nearby spans so a multiline explanation stays intact.
-    let a = chunks[i].a
+    var start = i
+    var last = min(i + 2, chunks.high)
+    if required.len > 0:
+      let primary = text[chunks[i].a ..< chunks[i].b]
+      # Exact constraints must co-occur in the primary chunk. Do not
+      # satisfy a version from one row and the measurement from another.
+      if not includesAll(numericSet(primary), required): continue
+      var primaryCovers = true
+      for term in q:
+        if term notin chunks[i].terms: primaryCovers = false
+      if not primaryCovers and i > 0 and chunks[i].b - chunks[i-1].a <= MaxPassageBytes and
+          not conflicts(text[chunks[i-1].a ..< chunks[i-1].b], requiredNumbers):
+        start = i-1
+      last = i
+      if not primaryCovers and i < chunks.high and chunks[i+1].b - chunks[start].a <= MaxPassageBytes and
+          not conflicts(text[chunks[i+1].a ..< chunks[i+1].b], requiredNumbers):
+        last = i+1
+    let a = chunks[start].a
     var hit = initHashSet[string]()
     var stop = chunks[i].b
-    for j in i ..< min(i + 3, chunks.len):
+    for j in start .. last:
       if chunks[j].b - a > MaxPassageBytes: break
       stop = chunks[j].b
       for term in q:
         if term in chunks[j].terms: hit.incl(term)
-    if hit.len == 0: continue
+    if hit.len == 0 and required.len == 0: continue
     var c = Candidate(a:a,b:stop)
     for term in q:
       if term in hit:
@@ -113,6 +234,11 @@ proc rankEvidence*(text: string, query: string): JsonNode =
     # explanatory passages without outweighing matched-term coverage.
     c.score += hit.len.float * 10.0
     c.score += min(max(unique.len - hit.len, 0), 16).float * 0.11
+    if required.len > 0:
+      # Prefer the record containing the required literal and query terms,
+      # rather than a link label in a neighboring span.
+      for term in q:
+        if term in chunks[i].terms: c.score += 2.0
     if excerpt.find({'.', ':', ';', '!'}) >= 0: c.score += 0.45
     c.score -= (stop-a).float / 8000.0
     candidates.add c
@@ -133,13 +259,20 @@ proc rankEvidence*(text: string, query: string): JsonNode =
     taken.add c
     selected.add(%*{"text": text[c.a ..< c.b], "start_byte": c.a,
                     "end_byte": c.b, "matched_terms": c.hit,
-                    "coverage": c.hit.len.float / q.len.float})
+                    "coverage": c.hit.len.float / q.len.float,
+                    "matched_literals":required})
     if selected.len >= limit: break
-  %*{"evidence": selected, "query_terms": q,
+  %*{"evidence": selected, "query_terms": q, "query_literals":required,
+     "missing_literals":missing,
+     "exact_status": (if required.len == 0: "not_requested"
+                      elif selected.len == 0: "not_coincident"
+                      else: "matched_in_evidence"),
      "evidence_found": selected.len > 0}
 
 proc rankPaths*(links, declared: JsonNode, query: string): JsonNode =
   let q = queryTerms(query)
+  let required = queryLiterals(query)
+  let requiredNumbers = scanNumbers(query)
   type Candidate = object
     src: JsonNode
     hits: HashSet[string]
@@ -158,7 +291,12 @@ proc rankPaths*(links, declared: JsonNode, query: string): JsonNode =
       seen.incl(url)
       let label = entry{"label"}.getStr
       let u = parseUri(url)
-      let ws = wordSet(label & " " & u.path)
+      let pathText = label & " " & u.path
+      let literals = numericSet(pathText)
+      let exactMatch = includesAll(literals, required)
+      if required.len > 0 and not exactMatch and conflicts(pathText, requiredNumbers):
+        continue
+      let ws = wordSet(pathText)
       let ls = wordSet(label)
       var c = Candidate(src: %*{"url":url,"path":u.path,
           "label":label,"kind":kind,"rel":entry{"rel"}.getStr},
@@ -169,6 +307,9 @@ proc rankPaths*(links, declared: JsonNode, query: string): JsonNode =
           c.hits.incl(term)
           dfs[term] = dfs.getOrDefault(term) + 1
         if term in ls: c.labelHits.incl(term)
+      if required.len > 0:
+        c.src["literal_match"] = %exactMatch
+        if exactMatch: c.score += 20.0
       candidates.add c
   for c in candidates.mitems:
     for term in q:
