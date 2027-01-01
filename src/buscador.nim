@@ -284,38 +284,103 @@ const
   MaxTextoPesquisa* = 4000   # caracteres de texto por resultado
   MaxBytesPesquisa* = 20000  # teto da resposta JSON inteira
 
+proc contarCaracteres(s: string): int =
+  for c in s:
+    if (ord(c) and 0xC0) != 0x80:
+      result += 1
+
 proc pesquisaToJson*(consulta: string, locale: LocaleBusca,
                      resultados: seq[ResultadoPesquisa],
                      limiteBytes: int = MaxBytesPesquisa): JsonNode =
-  ## JSON do /pesquisa com teto duro de bytes: se passar do limite, o
-  ## texto dos ultimos resultados encolhe ate caber (status e trecho
-  ## ficam). bytes_resposta e o tamanho real do JSON devolvido.
-  var textos: seq[string] = @[]
+  ## JSON do /pesquisa com teto duro de bytes reais do JSON serializado.
+  ## Todos os campos textuais encolhem (consulta, titulo, trecho, erro,
+  ## status e texto), respeitando UTF-8 e medindo o escape JSON a cada
+  ## tentativa. URL nunca e truncada: URL longa demais omite o resultado.
+  ## Truncamentos e omissoes sao declarados; bytes_resposta e exato.
+  if limiteBytes < 400:
+    result = %*{"erro": "limite_bytes_insuficiente",
+                "limite_bytes": limiteBytes, "bytes_resposta": 0}
+    var tamanho = ($result).len
+    for _ in 0 .. 2:
+      result["bytes_resposta"] = %tamanho
+      let novo = ($result).len
+      if novo == tamanho: break
+      tamanho = novo
+    result["bytes_resposta"] = %tamanho
+    return
+
+  type Entrada = object
+    titulo, url, trecho, status, texto, erro: string
+    bytesPagina: int
+    camposTruncados: seq[string]
+
+  proc marcar(e: var Entrada, campo: string) =
+    if campo notin e.camposTruncados:
+      e.camposTruncados.add(campo)
+
+  proc limitar(e: var Entrada, campo: string, valor: var string,
+               maxCaracteres: int) =
+    if contarCaracteres(valor) > maxCaracteres:
+      valor = truncarUtf8(valor, maxCaracteres)
+      e.marcar(campo)
+
+  var consultaLimitada = consulta
+  var consultaTruncada = false
+  if contarCaracteres(consultaLimitada) > 512:
+    consultaLimitada = truncarUtf8(consultaLimitada, 512)
+    consultaTruncada = true
+
+  var entradas: seq[Entrada] = @[]
+  var omitidos = 0
   for r in resultados:
-    textos.add(truncarUtf8(r.texto, MaxTextoPesquisa))
-  while true:
+    if r.item.url.len > 2048:
+      omitidos += 1
+      continue
+    var e = Entrada(titulo: r.item.title, url: r.item.url,
+                    trecho: r.item.snippet, status: r.status,
+                    texto: r.texto, erro: r.erro,
+                    bytesPagina: r.bytesPagina)
+    e.limitar("titulo", e.titulo, 512)
+    e.limitar("trecho", e.trecho, 1024)
+    e.limitar("status", e.status, 32)
+    e.limitar("texto", e.texto, MaxTextoPesquisa)
+    e.limitar("erro", e.erro, 512)
+    entradas.add(e)
+
+  proc montar(): JsonNode =
+    var truncado = consultaTruncada or omitidos > 0
+    for e in entradas:
+      if e.camposTruncados.len > 0:
+        truncado = true
     result = %*{
-      "consulta": consulta,
+      "consulta": consultaLimitada,
       "pais": locale.pais,
       "idioma": locale.idioma,
-      "total_resultados": resultados.len,
+      "total_resultados": entradas.len,
+      "total_original": resultados.len,
+      "resultados_omitidos": omitidos,
+      "truncado": truncado,
       "limite_bytes": limiteBytes,
       "bytes_resposta": 0,
       "resultados": newJArray()
     }
-    for i, r in resultados:
+    if consultaTruncada:
+      result["consulta_truncada"] = %true
+    for e in entradas:
       var entrada = %*{
-        "titulo": r.item.title,
-        "url": r.item.url,
-        "trecho": r.item.snippet,
-        "status": r.status,
-        "texto": textos[i],
-        "bytes_pagina": r.bytesPagina
+        "titulo": e.titulo,
+        "url": e.url,
+        "trecho": e.trecho,
+        "status": e.status,
+        "texto": e.texto,
+        "bytes_pagina": e.bytesPagina
       }
-      if r.erro.len > 0:
-        entrada["erro"] = %r.erro
+      if e.erro.len > 0:
+        entrada["erro"] = %e.erro
+      if e.camposTruncados.len > 0:
+        entrada["truncado"] = %true
+        entrada["campos_truncados"] = %e.camposTruncados
       result["resultados"].add(entrada)
-    # bytes_resposta entra no proprio tamanho: repete ate estabilizar.
     var tamanho = ($result).len
     for _ in 0 .. 2:
       result["bytes_resposta"] = %tamanho
@@ -324,17 +389,57 @@ proc pesquisaToJson*(consulta: string, locale: LocaleBusca,
         break
       tamanho = novo
     result["bytes_resposta"] = %tamanho
+
+  while true:
+    result = montar()
+    let tamanho = ($result).len
     if tamanho <= limiteBytes:
       return
-    # Encolhe o maior texto restante pela metade e tenta de novo.
-    var maior = -1
-    for i, t in textos:
-      if t.len > 0 and (maior < 0 or t.len > textos[maior].len):
-        maior = i
-    if maior < 0:
-      return # so metadados e ja passa: devolve como esta (declarado)
-    textos[maior] = truncarUtf8(textos[maior],
-                                max(0, textos[maior].len div 4))
+    let excesso = tamanho - limiteBytes
+    # Acha o campo encolhivel com maior custo real escapado em JSON.
+    var melhorEntrada = -2 # -2 nenhum, -1 consulta
+    var melhorCampo = ""
+    var melhorCusto = 0
+    proc considerar(idx: int, campo, valor: string) =
+      if valor.len > 0:
+        let custo = ($(%valor)).len
+        if custo > melhorCusto:
+          melhorCusto = custo
+          melhorEntrada = idx
+          melhorCampo = campo
+    considerar(-1, "consulta", consultaLimitada)
+    for i, e in entradas:
+      considerar(i, "texto", e.texto)
+      considerar(i, "trecho", e.trecho)
+      considerar(i, "titulo", e.titulo)
+      considerar(i, "erro", e.erro)
+      considerar(i, "status", e.status)
+    if melhorEntrada == -2:
+      if entradas.len > 0:
+        entradas.setLen(entradas.len - 1)
+        omitidos += 1
+        continue
+      return # cabecalho minimo ja tratado pelo orcamento minimo
+    # Remove caracteres suficientes para o excesso, com progresso minimo.
+    # Escape/Unicode podem custar mais de 1 byte por caractere; o laco
+    # remede o JSON real e repete se ainda passar.
+    proc encolher(valor: var string) =
+      let caracteres = contarCaracteres(valor)
+      let remover = min(caracteres, max(1, excesso div 2 + 1))
+      valor = truncarUtf8(valor, caracteres - remover)
+    if melhorEntrada == -1:
+      encolher(consultaLimitada)
+      consultaTruncada = true
+    else:
+      var e = entradas[melhorEntrada]
+      case melhorCampo
+      of "texto": encolher(e.texto)
+      of "trecho": encolher(e.trecho)
+      of "titulo": encolher(e.titulo)
+      of "erro": encolher(e.erro)
+      else: encolher(e.status)
+      e.marcar(melhorCampo)
+      entradas[melhorEntrada] = e
 
 const PocketBuscaHtml* = """<!DOCTYPE html>
 <html lang="pt-BR">

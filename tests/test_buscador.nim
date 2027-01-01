@@ -124,6 +124,69 @@ check("ui tem pais/idioma e pesquisa completa",
   "id=\"pais\"" in PocketBuscaHtml and "id=\"idioma\"" in PocketBuscaHtml and
   "id=\"completa\"" in PocketBuscaHtml and "/pesquisa?n=3&" in PocketBuscaHtml)
 
+
+# --- coordenacao #2: teto total com metadados enormes ---
+let rawCoord2 = "<li class=\"b_algo\"><h2><a href=\"https://example.invalid/source\">Title</a></h2><p>" &
+  repeat("x", 25000) & "</p></li>"
+let itemsCoord2 = parseBingResults(rawCoord2)
+let pesqCoord2 = pesquisaToJson("teste", locPadrao, @[
+  ResultadoPesquisa(item: itemsCoord2[0], status: "ok",
+                    texto: "conteúdo", bytesPagina: 8)])
+check("coord2 fixture snippet 25000 cabe no teto",
+  itemsCoord2.len == 1 and ($pesqCoord2).len <= MaxBytesPesquisa and
+  pesqCoord2["bytes_resposta"].getInt() == ($pesqCoord2).len)
+check("coord2 truncamento do trecho declarado",
+  pesqCoord2["truncado"].getBool() and
+  pesqCoord2["resultados"][0]["truncado"].getBool() and
+  "trecho" in $pesqCoord2["resultados"][0]["campos_truncados"])
+
+var muitos: seq[ResultadoPesquisa] = @[]
+for i in 0 ..< 12:
+  muitos.add(ResultadoPesquisa(
+    item: SearchItem(title: repeat("Título 😀\u0001", 800),
+                     snippet: repeat("trecho \"aspas\" \\ \u0002", 1200),
+                     url: "https://example.com/" & $i),
+    status: repeat("s", 200), texto: "",
+    erro: repeat("erro ção \u0003", 1000), bytesPagina: i))
+let pesqMuitos = pesquisaToJson(repeat("consulta 😀", 1000), locUs, muitos)
+check("coord2 multiplos metadados unicode/controle cabem",
+  ($pesqMuitos).len <= MaxBytesPesquisa and
+  pesqMuitos["bytes_resposta"].getInt() == ($pesqMuitos).len and
+  pesqMuitos["truncado"].getBool())
+check("coord2 reducao/omissao explicita sem falsa completude",
+  pesqMuitos["total_original"].getInt() == 12 and
+  pesqMuitos["total_resultados"].getInt() +
+    pesqMuitos["resultados_omitidos"].getInt() == 12)
+
+let pesqUrlLonga = pesquisaToJson("teste", locPadrao, @[
+  ResultadoPesquisa(
+    item: SearchItem(title: "ok", snippet: "ok",
+                     url: "https://example.com/" & repeat("a", 5000)),
+    status: "ok", texto: "ok"),
+  ResultadoPesquisa(
+    item: SearchItem(title: "fica", snippet: "fica",
+                     url: "https://example.com/fica"),
+    status: "ok", texto: "fica")])
+check("coord2 URL longa omitida, nunca truncada",
+  pesqUrlLonga["resultados_omitidos"].getInt() == 1 and
+  pesqUrlLonga["resultados"].len == 1 and
+  pesqUrlLonga["resultados"][0]["url"].getStr() ==
+    "https://example.com/fica" and
+  pesqUrlLonga["bytes_resposta"].getInt() == ($pesqUrlLonga).len)
+
+let pesqMinimo = pesquisaToJson("teste", locPadrao, resultados, 200)
+check("coord2 orcamento minimo controlado e exato",
+  ($pesqMinimo).len <= 200 and
+  pesqMinimo["bytes_resposta"].getInt() == ($pesqMinimo).len)
+let pesqInviavel = pesquisaToJson("teste", locPadrao, resultados, 100)
+check("coord2 orcamento inviavel vira erro controlado",
+  pesqInviavel["erro"].getStr() == "limite_bytes_insuficiente" and
+  ($pesqInviavel).len <= 100 and
+  pesqInviavel["bytes_resposta"].getInt() == ($pesqInviavel).len)
+check("coord2 search historico sem parametros inalterado",
+  searchItemsToJson(items)[0]["title"].getStr() ==
+    "Nim Programming Language")
+
 if falhas > 0:
   echo falhas, " falhas"
   quit(1)
