@@ -550,6 +550,8 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       "parser_error_count":errors.len,"preprocess_incomplete":incomplete,
       "links_truncated":st.linkLimit,"declared_paths_truncated":st.declaredLimit,
       "query_terms":ranked["query_terms"],"evidence_found":ranked["evidence_found"],
+      "query_literals":ranked["query_literals"],"missing_literals":ranked["missing_literals"],
+      "exact_status":ranked["exact_status"],
       "evidence":ranked["evidence"],"next_paths":rankPaths(st.links,st.declared,query),
       "resource_paths":resourcePaths(st.declared,query),
       "declared_path_count":st.declared.len,"view":"answer",

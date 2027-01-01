@@ -229,6 +229,68 @@ class ReaderTests(unittest.TestCase):
         self.assertIn("/app.js",{x["path"] for x in paths["resource_paths"]})
         self.assertNotIn("hidden2",json.dumps(paths))
 
+    def test_exact_versions_and_absent_version(self):
+        raw = """<p>Nim 2.4.2: latência p99 de 247,0 ms.</p>
+        <a href="/v2.4.2">Nim 2.4.2 benchmark</a>
+        <p>Nim 2.4.4: latência p99 de 0,247 ms.</p>
+        <a href="/v2.4.4">Nim 2.4.4 benchmark</a>
+        <p>Nim 2.4.4 não atingiu 247,0 ms no cenário de controle.</p>"""
+        for version, value in [("2.4.2", "247,0 ms"), ("2.4.4", "0,247 ms")]:
+            rc, d, _ = invoke(request(raw,view="answer",query="Qual a latência p99 no Nim "+version+"?"))
+            self.assertEqual(rc,0)
+            self.assertEqual(d["query_literals"], [version])
+            self.assertEqual(d["exact_status"], "matched_in_evidence")
+            self.assertIn("Nim "+version+": latência p99 de "+value,d["evidence"][0]["text"])
+            self.assertEqual(d["next_paths"][0]["path"],"/v"+version)
+            self.assertTrue(d["next_paths"][0]["literal_match"])
+        rc, d, _ = invoke(request(raw,view="answer",query="Nim 2.4.8 latency"))
+        self.assertEqual(rc,0)
+        self.assertEqual(d["exact_status"],"missing_literal")
+        self.assertEqual(d["missing_literals"],["2.4.8"])
+        self.assertFalse(d["evidence_found"])
+        self.assertEqual(d["evidence"],[])
+        rc,d,_=invoke(request("<p>Nim 2.4.40 and 2.4.4-beta</p><p>Nim 12.4.4</p>",view="answer",query="Nim 2.4.4"))
+        self.assertEqual(rc,0)
+        self.assertFalse(d["evidence_found"])
+
+    def test_numeric_units_negation_and_coincidence(self):
+        raw = """<p>Nim 2.4.2: latência p99 de 247,0 ms.</p>
+        <p>Nim 2.4.4: latência p99 de 0,247 ms.</p>
+        <p>Nim 2.4.4 não atingiu 247,0 ms no cenário de controle.</p>"""
+        for value,expected in [("0,247 ms","Nim 2.4.4: latência"),("247,0 ms","Nim 2.4.2: latência")]:
+            rc,d,_=invoke(request(raw,view="answer",query="latência p99 "+value))
+            self.assertEqual(rc,0)
+            self.assertEqual(d["query_literals"],[value])
+            self.assertIn(expected,d["evidence"][0]["text"])
+            self.assertFalse(d["answer_generated"])
+        rc,d,_=invoke(request(raw,view="answer",query="latência p99 0,247 s"))
+        self.assertEqual(rc,0)
+        self.assertFalse(d["evidence_found"])
+        self.assertEqual(d["missing_literals"],["0,247 s"])
+        rc,d,_=invoke(request(raw,view="answer",query="Nim 2.4.2 0,247 ms"))
+        self.assertEqual(rc,0)
+        self.assertEqual(d["exact_status"],"not_coincident")
+        self.assertFalse(d["evidence_found"])
+        rc,d,_=invoke(request(raw,view="answer",query="Nim 2.4.4 atingiu 247,0 ms?"))
+        self.assertEqual(rc,0)
+        self.assertIn("não atingiu 247,0 ms",d["evidence"][0]["text"])
+        self.assertFalse(d["answer_generated"])
+
+    def test_signed_and_case_sensitive_units(self):
+        raw="<p>Delta -0,247ms.</p><p>Volume 10 Mb.</p>"
+        for q in ["Delta 0,247 ms","Volume 10 MB","Delta -0.247 ms"]:
+            rc,d,_=invoke(request(raw,view="answer",query=q))
+            self.assertEqual(rc,0)
+            self.assertFalse(d["evidence_found"])
+        rc,d,_=invoke(request(raw,view="answer",query="Delta -0,247 ms"))
+        self.assertEqual(rc,0)
+        self.assertTrue(d["evidence_found"])
+        self.assertIn("-0,247ms",d["evidence"][0]["text"])
+        rc,d,_=invoke(request("<p>Memória 10 GB.</p>",view="answer",query="10GB"))
+        self.assertEqual(rc,0)
+        self.assertTrue(d["evidence_found"])
+        self.assertEqual(d["query_literals"],["10 GB"])
+
     def test_limits_and_malformed(self):
         for req in [request("x"*(1024*1024+1)), request(content_type="application/octet-stream"),
                     request(http_status="200"), {"url":BASE}]:

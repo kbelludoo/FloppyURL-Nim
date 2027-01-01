@@ -136,3 +136,33 @@ adicionais; se a evidência for insuficiente, use o modo full ou o
 mecanismo de busca permitido. Em documentos pequenos, a estrutura JSON
 pode custar mais tokens que o texto limpo; escolha o modo full quando
 isso favorecer qualidade e economia.
+
+### Valores e versões exatos na busca de evidências
+
+Números da consulta não são apenas palavras separadas: o leitor também
+preserva o literal completo (por exemplo `2.4.4`, `0,247 ms`,
+`247,0 ms`, sinal e unidade reconhecida). Não faz conversão regional
+de separadores nem conversão de unidades; diferenças de versão,
+separador, sinal e maiúsculas/minúsculas de unidade são conservadoras.
+Para perguntas com literais, o trecho principal precisa conter todos
+os literais exigidos; contexto vizinho é limitado e evita registros
+com versão ou medida concorrente. Caminhos com versões conflitantes
+não são sugeridos; os candidatos restantes sinalizam `literal_match`
+quando solicitado.
+
+O retorno `floppy.answer.v1` inclui `query_literals`,
+`missing_literals`, `exact_status` e `matched_literals`:
+- `not_requested`: nenhum literal identificado.
+- `missing_literal`: literal ausente do texto extraído; sem evidência.
+- `not_coincident`: literais presentes separadamente, mas não no mesmo
+  trecho principal compatível; sem evidência.
+- `matched_in_evidence`: literais presentes no trecho retornado,
+  **não** confirmação de uma afirmação. Negação e contexto continuam
+  no texto original; o agente deve verificar o sentido, a unidade e
+  se a fonte realmente responde à pergunta. Em caso de dúvida,
+  verifique a fonte completa ou outra fonte autorizada.
+
+São heurísticas de identificação de números e unidades comuns, sem
+arredondar, inferir ou produzir respostas; não é avaliação semântica
+de contratos, estatísticas ou versões. Se a fonte usa notação diferente
+ou os fatos estão em linhas distintas, um resultado vazio é esperado.
