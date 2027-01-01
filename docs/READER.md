@@ -73,3 +73,36 @@ proteções de DNS/SSRF. Se a resolução falhar, não é permitido contorná-la
 Para navegar com este modo: busque/abra por ferramenta autorizada, entregue
 o snapshot ao leitor, selecione um link público relevante e faça nova
 aquisição autorizada. Em páginas dinâmicas, use o navegador completo.
+
+## Formatos e modo de navegação
+
+Além do HTML/XHTML e texto simples, o leitor aceita Markdown (tipo
+`text/markdown` ou URL .md com texto), JSON (incluindo tipos +json),
+CSV e XML/RSS/Atom. O modo completo preserva a representação textual
+desses formatos byte a byte, incluindo números JSON e aspas/linhas CSV.
+Valida parsing e extrai candidatos públicos de URL sem segui-los.
+Para XML, recusa declarações DTD/ENTITY; não busca estilosheets, schemas
+ou recursos externos. Links dentro de blocos HTML preformatados também
+são registrados, sem mudar o conteúdo exato de `pre_blocks`.
+
+Para triagem de uma página, API ou feed grande, use `"view":"navigation"`
+na entrada. O retorno inclui procedência, hash, links (máximo 128 na
+triagem), título e metadados do formato: chaves JSON, número de linhas
+CSV e cabeçalho quando explicitamente informado, ou índice RSS/Atom
+(título, URL e data, máximo 100 itens). Para HTML/texto, o preview
+preserva UTF-8 até 8 KiB. Para JSON/CSV/XML, o corpo completo é omitido;
+`text_truncated` e os contadores tornam a omissão explícita. O modo
+`full` (padrão) recupera o conteúdo completo **do snapshot original**,
+não de uma reconstrução a partir do índice. Links de texto/Markdown
+são candidatos heurísticos, não validação de todos os links da página.
+
+Binários não são convertidos em texto por este processo. O campo
+`requires_handler` indica `document_extractor` para PDF,
+`image_viewer` para imagens e `media_viewer` para áudio/vídeo. Se uma
+ferramenta autorizada extrair texto/descrição, envie essa representação
+como `text/plain` e informe `original_content_type` com o tipo original.
+`source_sha256` representa exclusivamente os bytes da representação
+recebida; não é um hash do arquivo binário original. Não se deve afirmar
+que a descrição é uma reconstrução integral da imagem, PDF ou mídia.
+Páginas que exigem JavaScript, formulários, login ou estado visual
+continuam exigindo um navegador/conector adequado.

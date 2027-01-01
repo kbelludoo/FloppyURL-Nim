@@ -1,7 +1,7 @@
 ## Offline static reader for an HTML snapshot supplied by a caller.
 ## No DNS, HTTP requests, JavaScript, cookies, or rendering.
 import std/[htmlparser, xmltree, streams, strutils, uri, json, sets, unicode,
-            strtabs]
+            strtabs, parsecsv, xmlparser]
 import sha256
 
 const
@@ -78,12 +78,28 @@ proc readable(n: XmlNode): string =
 
 proc resolveLink(href, base: string, allowed: UrlAllowed): string =
   let h = strutils.strip(href)
-  if h.len == 0 or h.len > MaxReaderUrl: return
+  if h.len == 0 or h.len > MaxReaderUrl or '{' in h or '}' in h: return
   try:
     let resolved = $combine(parseUri(base), parseUri(h))
     if resolved.len <= MaxReaderUrl and allowed(resolved):
       return resolved
   except CatchableError: discard
+
+proc addReaderLink(st: var ReaderState, href, label, base: string,
+                   allowed: UrlAllowed) =
+  let link = resolveLink(href, base, allowed)
+  if link.len == 0 or link in st.seen: return
+  if st.links.len < MaxReaderLinks:
+    st.seen.incl(link)
+    st.links.add(%*{"url": link, "label": strutils.strip(label)})
+  else: st.linkLimit = true
+
+proc collectPreLinks(n: XmlNode, st: var ReaderState, base: string,
+                     allowed: UrlAllowed) =
+  if n.isNil or n.kind != xnElement or n.hidden or n.tag in Omitted: return
+  if n.tag == "a":
+    addReaderLink(st, n.attrCI("href"), readable(n), base, allowed)
+  for child in n: collectPreLinks(child, st, base, allowed)
 
 proc collectTableRows(n: XmlNode, rows: JsonNode) =
   if n.isNil or n.kind != xnElement or n.hidden: return
@@ -115,13 +131,9 @@ proc walk(n: XmlNode, st: var ReaderState, base: string, allowed: UrlAllowed) =
       if alt.len > 0: appendText(st.text, " [imagem: " & alt & "] ")
       return
     if tag == "a":
-      let link = resolveLink(n.attrCI("href"), base, allowed)
-      if link.len > 0 and link notin st.seen:
-        if st.links.len < MaxReaderLinks:
-          st.seen.incl(link)
-          st.links.add(%*{"url": link, "label": strutils.strip(readable(n))})
-        else: st.linkLimit = true
+      addReaderLink(st, n.attrCI("href"), readable(n), base, allowed)
     if tag == "pre":
+      collectPreLinks(n, st, base, allowed)
       let exact = readable(n)
       boundary(st.text)
       st.preBlocks.add(%exact)
@@ -218,6 +230,123 @@ proc prepareHtml(s: string, incomplete: var bool): string =
       result.add s[i .. ending]
     i = ending + 1
 
+proc collectAbsolute(s: string, st: var ReaderState, base: string,
+                     allowed: UrlAllowed) =
+  ## Conservative candidate extraction from plain/Markdown text. The body
+  ## is preserved exactly; these candidates are not canonical citations.
+  var i = 0
+  while i < s.len:
+    if s.continuesWith("https://", i) or s.continuesWith("http://", i):
+      let start = i
+      while i < s.len and s[i] notin {char(9), char(10), char(13), char(32),
+          char(34), char(39), char(60), char(62), char(91), char(93), char(96)}:
+        inc i
+      var link = s[start ..< i]
+      while link.len > 0 and link[^1] in {'.', ',', ';'}:
+        link.setLen(link.len - 1)
+      while link.endsWith(")") and link.count(')') > link.count('('):
+        link.setLen(link.len - 1)
+      addReaderLink(st, link, "", base, allowed)
+    else: inc i
+
+proc collectMarkdown(s: string, st: var ReaderState, base: string,
+                     allowed: UrlAllowed) =
+  ## Simple inline Markdown links; no evaluation of HTML or code.
+  var i = 0
+  while i < s.len:
+    let bracket = s.find('[', i)
+    if bracket < 0: break
+    let close = s.find("](", bracket + 1)
+    if close < 0: break
+    if close - bracket > 512 or '\n' in s[bracket .. close]:
+      i = bracket + 1
+      continue
+    let endPos = s.find(')', close + 2)
+    if endPos < 0: break
+    let href = strutils.strip(s[close + 2 ..< endPos])
+    if href.len <= MaxReaderUrl and href.len > 0 and
+        href.find({' ', '\t', '\r', '\n', '"', '\''}) < 0 and
+        (bracket == 0 or s[bracket-1] != '!'):
+      addReaderLink(st, href, s[bracket+1 ..< close], base, allowed)
+    i = endPos + 1
+
+proc collectJson(n: JsonNode, st: var ReaderState, base: string,
+                 allowed: UrlAllowed, depth: int, limited: var bool) =
+  if depth > 128:
+    limited = true
+    return
+  case n.kind
+  of JString:
+    let s = n.getStr
+    if s.startsWith("https://") or s.startsWith("http://"):
+      addReaderLink(st, s, "", base, allowed)
+  of JArray:
+    for child in n: collectJson(child, st, base, allowed, depth+1, limited)
+  of JObject:
+    for _, child in n: collectJson(child, st, base, allowed, depth+1, limited)
+  else: discard
+
+proc localTag(tag: string): string =
+  let p = tag.rfind(':')
+  if p >= 0: tag[p+1 .. ^1].toLowerAscii else: tag.toLowerAscii
+
+proc utf8Prefix(s: string, limit: int): string =
+  if s.len <= limit: return s
+  var n = limit
+  while n > 0 and (ord(s[n]) and 0xC0) == 0x80: dec n
+  s[0 ..< n]
+
+proc directText(n: XmlNode, tag: string): string =
+  for child in n:
+    if child.kind == xnElement and localTag(child.tag) == tag:
+      return strutils.strip(child.innerText)
+
+proc feedEntry(n: XmlNode, base: string, allowed: UrlAllowed): JsonNode =
+  let title = utf8Prefix(directText(n, "title"), 512)
+  var link = ""
+  for child in n:
+    if child.kind == xnElement and localTag(child.tag) == "link":
+      let rel = child.attrCI("rel")
+      if rel.len > 0 and rel != "alternate": continue
+      let href = child.attrCI("href")
+      link = resolveLink(if href.len > 0: href else: child.innerText,
+                         base, allowed)
+      if link.len > 0: break
+  var date = directText(n, "pubdate")
+  if date.len == 0: date = directText(n, "updated")
+  if date.len == 0: date = directText(n, "published")
+  %*{"title": title, "url": link, "date": utf8Prefix(date, 128)}
+
+proc collectXml(n: XmlNode, st: var ReaderState, base: string,
+                allowed: UrlAllowed, items: var int, index: JsonNode, depth: int) =
+  if n.isNil or n.kind != xnElement or depth > 512: return
+  let tag = localTag(n.tag)
+  if tag in ["item", "entry"]:
+    inc items
+    if index.len < 100: index.add(feedEntry(n, base, allowed))
+  if tag in ["link", "url", "uri", "guid"]:
+    let href = n.attrCI("href")
+    if href.len > 0: addReaderLink(st, href, "", base, allowed)
+    else:
+      let value = strutils.strip(n.innerText)
+      if value.startsWith("http://") or value.startsWith("https://"):
+        addReaderLink(st, value, "", base, allowed)
+  for child in n: collectXml(child, st, base, allowed, items, index, depth+1)
+
+proc mimeFormat(mime: string): string =
+  if mime in ["text/html", "application/xhtml+xml"]: "html"
+  elif mime in ["text/plain", "text/markdown"]: "text"
+  elif mime == "application/json" or mime.endsWith("+json"): "json"
+  elif mime in ["text/csv", "application/csv"]: "csv"
+  elif mime in ["text/xml", "application/xml", "application/rss+xml", "application/atom+xml"]: "xml"
+  else: ""
+
+proc handlerFor(mime: string): string =
+  if mime == "application/pdf": "document_extractor"
+  elif mime.startsWith("image/"): "image_viewer"
+  elif mime.startsWith("audio/") or mime.startsWith("video/"): "media_viewer"
+  else: "supported_connector_or_browser"
+
 proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
   if input.isNil or input.kind != JObject:
     return readerError("expected a JSON object")
@@ -225,6 +354,11 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       not input.hasKey("body") or input["body"].kind != JString or
       not input.hasKey("content_type") or input["content_type"].kind != JString:
     return readerError("url, content_type and body are required strings")
+  let view = if input.hasKey("view") and input["view"].kind == JString:
+               input["view"].getStr else: "full"
+  if (input.hasKey("view") and input["view"].kind != JString) or
+      view notin ["full", "navigation"]:
+    return readerError("view must be full or navigation")
   let url = input["url"].getStr
   let body = input["body"].getStr
   if url.len > MaxReaderUrl or not allowed(url):
@@ -244,17 +378,97 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
       return
     httpStatus = %code
   let mime = strutils.strip(input["content_type"].getStr.split(';')[0]).toLowerAscii
-  if mime notin ["text/html", "application/xhtml+xml", "text/plain"]:
-    return readerError("unsupported content type")
+  let format = mimeFormat(mime)
+  if format.len == 0:
+    result = readerError("unsupported content type")
+    result["content_type"] = %mime
+    result["requires_handler"] = %handlerFor(mime)
+    return
+  var upstream = newJNull()
+  if input.hasKey("original_content_type"):
+    if input["original_content_type"].kind != JString or
+        input["original_content_type"].getStr.len > 128 or format != "text":
+      return readerError("original_content_type requires a text representation")
+    upstream = %input["original_content_type"].getStr
   var st = ReaderState(links: newJArray(), preBlocks: newJArray(),
     tables: newJArray(), seen: initHashSet[string]())
   var title = ""
   var errors: seq[string]
   var incomplete = false
   var linkBase = url
-  if mime == "text/plain":
+  var metadata = newJObject()
+  case format
+  of "text":
     st.text = body
-  else:
+    if mime == "text/markdown" or parseUri(url).path.toLowerAscii.endsWith(".md"):
+      collectMarkdown(body, st, url, allowed)
+      metadata["markdown_links_heuristic"] = %true
+    collectAbsolute(body, st, url, allowed)
+  of "json":
+    try:
+      let parsed = parseJson(body)
+      st.text = body  # exact numeric lexemes, no reserialization
+      var limited = false
+      collectJson(parsed, st, url, allowed, 0, limited)
+      metadata["link_scan_limited"] = %limited
+      metadata["root_kind"] = %($parsed.kind)
+      if parsed.kind == JObject:
+        var keys = newJArray()
+        for k, _ in parsed:
+          if keys.len >= 128: break
+          keys.add(%utf8Prefix(k, 256))
+        metadata["top_level_keys"] = keys
+        metadata["keys_truncated"] = %(parsed.len > keys.len)
+    except CatchableError:
+      return readerError("invalid JSON snapshot")
+  of "csv":
+    var p: CsvParser
+    try:
+      p.open(newStringStream(body), "snapshot")
+      defer: p.close()
+      var rows, columns: int
+      var consistent = true
+      while p.readRow():
+        if rows == 0:
+          columns = p.row.len
+          if input["content_type"].getStr.toLowerAscii.contains("header=present"):
+            var header = newJArray()
+            for value in p.row:
+              if header.len >= 128: break
+              header.add(%utf8Prefix(value, 256))
+            metadata["header"] = header
+            metadata["header_truncated"] = %(columns > header.len)
+        elif p.row.len != columns: consistent = false
+        inc rows
+        for value in p.row:
+          if value.startsWith("https://") or value.startsWith("http://"):
+            addReaderLink(st, value, "", url, allowed)
+      st.text = body
+      metadata["rows"] = %rows
+      metadata["first_row_columns"] = %columns
+      metadata["consistent_columns"] = %consistent
+    except CatchableError:
+      return readerError("invalid CSV snapshot")
+  of "xml":
+    # No DTD or entity declarations: do not resolve external resources.
+    let lower = body.toLowerAscii
+    if "<!doctype" in lower or "<!entity" in lower:
+      return readerError("XML DTD/entity declarations unsupported")
+    try:
+      let doc = parseXml(newStringStream(body), "snapshot", errors)
+      if doc.isNil or errors.len > 0: return readerError("invalid XML snapshot")
+      st.text = body
+      var items = 0
+      let index = newJArray()
+      collectXml(doc, st, url, allowed, items, index, 0)
+      metadata["root_tag"] = %doc.tag
+      metadata["feed_items"] = %items
+      if items > 0:
+        metadata["feed_index"] = index
+        metadata["feed_index_truncated"] = %(items > index.len)
+    except CatchableError:
+      return readerError("invalid XML snapshot")
+  of "html":
     let doc = parseHtml(newStringStream(prepareHtml(body, incomplete)), "snapshot", errors)
     if doc.isNil: return readerError("empty document")
     let titles = doc.findAll("title")
@@ -267,14 +481,33 @@ proc readSnapshot*(input: JsonNode, allowed: UrlAllowed): JsonNode =
     let bodies = doc.findAll("body")
     if bodies.len > 0: walk(bodies[0], st, linkBase, allowed)
     else: walk(doc, st, linkBase, allowed)
+  else: return readerError("unsupported content type")
+  # Navigation view avoids sending full API/feed/table bodies to an LLM.
+  # The caller can request full view from the same snapshot later.
+  var preview = st.text
+  var linkOut = st.links
+  var preOut = st.preBlocks
+  var tablesOut = st.tables
+  if view == "navigation":
+    if format in ["json", "csv", "xml"]: preview = ""
+    else: preview = utf8Prefix(st.text, 8192)
+    preOut = newJArray()
+    tablesOut = newJArray()
+    if st.links.len > 128:
+      linkOut = newJArray()
+      for i in 0 ..< 128: linkOut.add(st.links[i])
+      st.linkLimit = true
   %*{"schema": "floppy.reader.v1", "ok": true, "fetch_performed": false,
     "source_url": url, "http_status": httpStatus, "content_type": mime,
+    "format": format, "original_content_type": upstream, "format_metadata": metadata,
     "link_base": linkBase, "base_ignored": st.baseIgnored, "title": title,
     "source_bytes": body.len, "source_sha256": computeSHA256(body),
     "parser_error_count": errors.len, "preprocess_incomplete": incomplete,
     "links_truncated": st.linkLimit, "omitted_input_controls": st.skippedInputs,
-    "text": st.text, "links": st.links, "pre_blocks": st.preBlocks,
-    "tables": st.tables}
+    "view": view, "text_truncated": preview != st.text,
+    "pre_count": st.preBlocks.len, "table_count": st.tables.len,
+    "text": preview, "links": linkOut, "pre_blocks": preOut,
+    "tables": tablesOut}
 
 proc readBounded*(f: File): string =
   var buffer: array[8192, char]
