@@ -1,6 +1,6 @@
-import std/[unittest, os, strutils]
+import std/[unittest, os, strutils, json, tempfiles]
 import ../src/mini_ia
-import ../src/packager
+import ../src/[packager, pack_observer]
 
 suite "mini IA FloppyURL":
   test "empacotamento ternario sem erro":
@@ -51,20 +51,80 @@ suite "mini IA FloppyURL":
     writeFile(log, conteudo & "linha corrompida pesos=zz\n")
     check carregarMiniIaFloppy(log).pesos == ia.pesos
     removeFile(log)
-  test "loop ligado: packHTML grava log e retomada le":
-    let dir = getTempDir() / "mini_ia_loop_floppy"
-    createDir(dir)
-    removeFile(dir / "mini_ia.log")
+  test "packHTML real mede etapas e nao treina por reducao":
+    let work = createTempDir("floppy_obs_", "")
     let cwd = getCurrentDir()
-    setCurrentDir(dir)
-    var html = "<html><body>"
-    for i in 0 ..< 20000: html.add("<!-- comentario longo para remover -->   <p>   texto   repetido   </p>   ")
-    html.add("</body></html>")
-    let res = packHTML(html, "https://example.com/")
-    setCurrentDir(cwd)
+    defer:
+      setCurrentDir(cwd)
+      removeDir(work)
+    setCurrentDir(work)
+    let legacy = "ts=1 entradas=1,1,1,1,1 ajuste=0 resultado=bom pesos=0000\n"
+    writeFile("mini_ia.log", legacy)
+    let url = "https://example.invalid/PRIVATE_URL_234"
+    let html = "<html><body>" & repeat("<!-- comment -->   <p>  PRIVATE_HTML_345  </p> ", 20000) & "</body></html>"
+    let res = packHTML(html, url)
+    let row = parseJson(readFile(PackObservationLog))
+    let suggestion = novaMiniIaFloppy().ajustar(MedidasFloppy(tamanhoPaginaBytes: html.len))
     check res.status == "success"
-    let conteudo = readFile(dir / "mini_ia.log")
-    check conteudo.contains("ajuste=0")
-    check conteudo.contains("resultado=bom")
-    check carregarMiniIaFloppy(dir / "mini_ia.log").pesos.len == 2
-    removeFile(dir / "mini_ia.log")
+    check res.nivel_mini_ia == suggestion.nivelMiniaturizacao
+    check res.timeout_socks_ms == suggestion.timeoutSocksMs
+    check row["schema"].getInt() == 1
+    check row["original_bytes"].getInt() == html.len
+    let stripped = stripHeavy(html)
+    let injected = injectPocketWebScript(stripped, url)
+    let expected = if suggestion.nivelMiniaturizacao == 0: injected else: minifyHTML(injected)
+    check row["stripped_bytes"].getInt() == stripped.len
+    check row["injected_bytes"].getInt() == injected.len
+    check row["packed_input_bytes"].getInt() == expected.len
+    check row["compressed_bytes"].getInt() == res.compressed_bytes
+    check row["encoded_chars"].getInt() == res.encoded_chars
+    check row["action_applied"].getBool() == (suggestion.nivelMiniaturizacao != 0)
+    check row["suggested_level"].getInt() == suggestion.nivelMiniaturizacao
+    check row["timeout_suggested_ms"].getInt() == res.timeout_socks_ms
+    check not row["timeout_applied"].getBool()
+    check row["elapsed_us"].getBiggestInt() >= 0
+    check row["reward"].kind == JNull
+    let raw = readFile(PackObservationLog)
+    check not raw.contains("PRIVATE_URL_234")
+    check not raw.contains("PRIVATE_HTML_345")
+    check not raw.contains(res.sha256)
+    check readFile("mini_ia.log") == legacy
+    discard packHTML("", url)
+    let rows = readFile(PackObservationLog).strip().splitLines()
+    require rows.len == 2
+    let empty = parseJson(rows[1])
+    check empty["original_bytes"].getInt() == 0
+    check empty["compressed_to_original"].kind == JNull
+    check empty["reward"].kind == JNull
+
+  test "pagina pequena registra expansao em vez de reducao falsa":
+    let work = createTempDir("floppy_small_", "")
+    let cwd = getCurrentDir()
+    defer:
+      setCurrentDir(cwd)
+      removeDir(work)
+    setCurrentDir(work)
+    let res = packHTML("x", "https://example.invalid/")
+    let row = parseJson(readFile(PackObservationLog))
+    check res.compressed_bytes > 1
+    check row["compressed_to_original"].getFloat() == float(res.compressed_bytes)
+    check row["reward"].kind == JNull
+
+  test "observador nao grava em arquivo cheio, pasta ou link":
+    let work = createTempDir("floppy_cap_", "")
+    defer: removeDir(work)
+    let cap = work / "full.jsonl"
+    writeFile(cap, repeat('x', 16 * 1024 * 1024))
+    observePack(1, 1, 2, 2, 4, 6, 1, 5000, true, 10, cap)
+    check getFileSize(cap) == 16 * 1024 * 1024
+    observePack(1, 1, 2, 2, 4, 6, 1, 5000, true, 10, work)
+    check dirExists(work)
+    let fresh = work / "fresh.jsonl"
+    observePack(1, 1, 2, 2, 4, 6, 1, 5000, true, 10, fresh)
+    check parseJson(readFile(fresh))["reward"].kind == JNull
+    when not defined(windows):
+      let link = work / "link.jsonl"
+      createSymlink(fresh, link)
+      let before = readFile(fresh)
+      observePack(1, 1, 2, 2, 4, 6, 1, 5000, true, 10, link)
+      check readFile(fresh) == before

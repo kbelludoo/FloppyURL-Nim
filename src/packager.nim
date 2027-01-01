@@ -5,6 +5,9 @@ import std/[strutils, base64, json]
 import sha256
 import deflate
 import mini_ia
+when not defined(js):
+  import std/[monotimes, times]
+  import pack_observer
 
 type
   PackResponse* = object
@@ -168,11 +171,15 @@ proc stripHeavy*(input: string): string =
     i = gt + 1
 
 proc packHTML*(rawHTML, targetURL: string): PackResponse =
+  when not defined(js):
+    let started = getMonoTime()
   let origBytes = rawHTML.len
-  let injected = injectPocketWebScript(stripHeavy(rawHTML), targetURL)
+  let stripped = stripHeavy(rawHTML)
+  let injected = injectPocketWebScript(stripped, targetURL)
   # Mini IA especialista do FloppyURL: nivel 0 (pagina pequena)
   # pula a minificacao; nivel >= 1 mantem o comportamento atual.
-  var ia = carregarMiniIaFloppy()
+  # Do not load weights trained on unverified, post-action labels.
+  let ia = novaMiniIaFloppy()
   let medidas = MedidasFloppy(tamanhoPaginaBytes: origBytes)
   let ajuste = ia.ajustar(medidas)
   let minified = if ajuste.nivelMiniaturizacao == 0: injected
@@ -193,12 +200,13 @@ proc packHTML*(rawHTML, targetURL: string): PackResponse =
   else:
     0.0
 
-  # Aprendizado ligado no loop: sinal real e quanto o pack encolheu
-  # a pagina (agora o deflate comprime de verdade). Grava no
-  # mini_ia.log sem nunca derrubar o pack se o log falhar.
-  var medidasResultado = medidas
-  medidasResultado.reducaoAnteriorPct = reduction
-  ia.aprender(medidasResultado, saida = 0, funcionou = reduction > 0.0)
+  # Measure packing; smaller bytes alone do not prove the page retained quality.
+  # The timeout is only a suggestion in the response, not applied here.
+  when not defined(js):
+    observePack(origBytes, stripped.len, injected.len, minified.len,
+                compBytes, encoded.len, ajuste.nivelMiniaturizacao,
+                ajuste.timeoutSocksMs, ajuste.nivelMiniaturizacao != 0,
+                (getMonoTime() - started).inMicroseconds)
 
   let bootURL = "https://kbelludoo.github.io/FloppyURL-Nim/#v2;" & algo & ";[1/1];" & chunkSHA & ";" & chunkSHA & ";" & encoded
 

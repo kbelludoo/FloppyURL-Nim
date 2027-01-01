@@ -4,3 +4,5 @@ nimcache/
 floppy-server-nim
 rounds/*/critic_bundle/
 mini_ia.log
+
+mini_ia.observations.jsonl

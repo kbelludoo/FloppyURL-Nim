@@ -165,8 +165,18 @@ MIT License.
 
 ## Mini IA especialista (1,58 bit)
 
-`src/mini_ia.nim` é uma mini IA que entende somente do FloppyURL: não conversa e não decide pelo dono. A partir de tamanho da página, redução anterior, latência, erros recentes e banda, ela ajusta o nível de miniaturização (limite 0–3) e o timeout do SOCKS5 (limite 2.000–10.000 ms). Pesos ternários -1/0/+1 empacotados 5 por byte; sem dados, mantém o padrão atual (nível 1, timeout 5.000 ms). O `packHTML` expõe `nivel_mini_ia` e `timeout_socks_ms` no JSON.
+O módulo `src/mini_ia.nim` calcula sugestões de nível (0–3) e timeout SOCKS5 (2.000–10.000 ms) com pesos ternários. No `packHTML` nativo, usa os pesos padrão: nível 0 pula a minificação e níveis 1–3 executam a mesma minificação. O JSON de resposta mantém `nivel_mini_ia` e `timeout_socks_ms`; o timeout é só sugestão, não é aplicado pelo packager. Nenhuma mudança em busca de URL, regras de rede ou proxy.
 
-Log persistente: ao aprender, a mini IA anexa uma linha legível em `mini_ia.log` (`ts=<epoch> entradas=<csv normalizado> ajuste=<saída> resultado=bom|ruim pesos=<hex ternário>`), para IA ou programador ler depois; ao abrir, ela relê o log e retoma os pesos da última linha válida, sem perder o que coletou ao reiniciar. Para zerar o aprendizado, apague o `mini_ia.log` (ausente ou corrompido = pesos iniciais, sem erro). Aprendizado ligado no loop: cada `packHTML` registra no log se a miniaturização encolheu a página, com essa redução medida como entrada.
+O caminho real nativo (CLI `--pack` e HTTP `/pack`) registra observações numéricas em `mini_ia.observations.jsonl` no diretório de trabalho, com esquema 1: tamanho de entrada, antes/depois de cada etapa, ação de minificação, tamanho comprimido/codificado e tempo monotônico. A razão comprimido/original pode exceder 1 em páginas pequenas e é nula para entrada vazia. O log não inclui HTML, URL, hash de conteúdo, dados de navegação ou credenciais, nem é enviado a terceiros. Limite de 16 MiB e falhas de escrita não interrompem o packager; um processo por histórico.
 
+Redução de bytes não prova preservação da página ou benefício da minificação em relação a uma base. Portanto `reward=null`; nenhum treino no loop. O log legado `mini_ia.log` permanece intacto, mas seus pesos inferidos não são carregados pelo packager. A API explícita de aprendizado permanece disponível. Para treinar com dados reais, validar rótulos independentes que comparem tamanho, latência e fidelidade da saída; não usar compressão contra o HTML original como recompensa causal. O frontend GitHub Pages continua sem esta coleta nativa.
 
+Validação local (sem chamadas externas; Linux):
+
+```sh
+nim c -d:release -d:ssl --mm:orc -o:floppy-server-nim src/main.nim
+nim c -r -d:release --mm:orc tests/test_mini_ia.nim
+python tests/test_pack_runtime.py ./floppy-server-nim
+```
+
+O último teste usa apenas a biblioteca padrão Python como oráculo independente de Deflate/SHA-256 e envia HTML de teste explicitamente para um servidor de loopback temporário.
