@@ -21,6 +21,7 @@ import std/[asynchttpserver, asyncdispatch, asyncnet, json, strutils, times,
 import packager
 import buscador
 import pockettube
+import tubeauth
 import router
 
 const
@@ -344,13 +345,16 @@ proc corsHeaders(server: FloppyServer): seq[(string, string)] =
     ]
 
 proc sendJsonResponse*(server: FloppyServer, req: Request, code: HttpCode,
-                       data: JsonNode, reqId: string = "") {.async.} =
+                       data: JsonNode, reqId: string = "",
+                       extraHeaders: seq[(string, string)] = @[]) {.async.} =
   var headerList = @[
     ("Content-Type", "application/json; charset=utf-8"),
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
     ("Server", ServerHeader)
   ]
+  for h in extraHeaders:
+    headerList.add(h)
   headerList.add(server.corsHeaders())
   if reqId.len > 0:
     headerList.add(("X-Request-ID", reqId))
@@ -527,6 +531,7 @@ proc handleTubeAudio(server: FloppyServer, req: Request,
   try:
     for attempt in 0 .. 1:
       let (okVideo, video, why) = await tubeVideo(id, quality,
+                                                  owner = true,
                                                   forceRefresh = attempt > 0)
       if not okVideo:
         await server.sendJsonResponse(req, Http502,
@@ -654,6 +659,89 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
     return
 
   # PocketTube: YouTube so por fotos + audio, dentro do Floppy.
+  # Dois modos: visitante (sem a conta do dono) e dono (senha, audio
+  # economico com os cookies Premium). Nenhuma rota devolve cookie,
+  # e-mail, nome da conta, historico ou acao na conta.
+  let tubeOwner = sessionValid(sessionFromCookie(
+    if req.headers.hasKey("Cookie"): $req.headers["Cookie"] else: ""))
+  if path == "/tube/modo":
+    await server.sendJsonResponse(req, Http200,
+      %*{"dono": tubeOwner, "senha_definida": passwordDefined()}, reqId)
+    return
+  if path == "/tube/login" and req.reqMethod == HttpPost:
+    var senha = ""
+    try: senha = parseJson(req.body){"senha"}.getStr()
+    except CatchableError: discard
+    let (okLogin, whyLogin) = checkPassword(senha)
+    if not okLogin:
+      logJson("WARN", "PocketTube login recusado",
+              [("request_id", reqId)])
+      await server.sendJsonResponse(req, Http401,
+        %*{"error": whyLogin}, reqId)
+      return
+    let sess = newSession()
+    logJson("INFO", "PocketTube modo dono ligado",
+            [("request_id", reqId)])
+    await server.sendJsonResponse(req, Http200, %*{"dono": true}, reqId,
+      @[("Set-Cookie", "tube_sessao=" & sess &
+         "; HttpOnly; SameSite=Lax; Path=/tube; Max-Age=43200")])
+    return
+  if path == "/tube/logout" and req.reqMethod == HttpPost:
+    dropSession(sessionFromCookie(
+      if req.headers.hasKey("Cookie"): $req.headers["Cookie"] else: ""))
+    await server.sendJsonResponse(req, Http200, %*{"dono": false}, reqId,
+      @[("Set-Cookie",
+         "tube_sessao=; HttpOnly; SameSite=Lax; Path=/tube; Max-Age=0")])
+    return
+  if path == "/tube/primeiro-acesso":
+    await server.sendTextResponse(req, Http200, """<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PocketTube — criar a senha do dono</title>
+<style>body{margin:0;font-family:system-ui,sans-serif;background:#0f1419;color:#e6edf3}
+main{max-width:520px;margin:auto;padding:24px 16px}input,button{width:100%;
+padding:14px;margin:8px 0;border-radius:8px;font-size:1rem;box-sizing:border-box}
+input{background:#161c24;color:#e6edf3;border:1px solid #2a3441}
+button{background:#2ea043;color:#fff;border:0;font-weight:700}</style></head>
+<body><main><h1>Criar a senha do dono do PocketTube</h1>
+<p>Digite a senha que você quer usar para entrar no modo dono.
+Pode ser a sua senha geral. Ela fica guardada no servidor só como
+código embaralhado (hash), ninguém lê a senha de volta.</p>
+<input id="s1" type="password" autocomplete="new-password" placeholder="Senha">
+<input id="s2" type="password" autocomplete="new-password" placeholder="Repita a senha">
+<button id="b">Guardar a senha</button><p id="m"></p></main>
+<script>
+var token=new URLSearchParams(location.search).get('token')||'';
+document.getElementById('b').onclick=async function(){
+  var s1=document.getElementById('s1').value,
+      s2=document.getElementById('s2').value,
+      m=document.getElementById('m');
+  if(s1!==s2){m.textContent='As senhas não batem.';return;}
+  var r=await fetch('/tube/definir-senha',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({token:token,senha:s1})});
+  var d=await r.json().catch(function(){return{};});
+  m.textContent=r.ok?'Senha guardada. Agora abra o PocketTube e toque em Entrar (dono).':
+    'Não guardou: '+(d.error||r.status);
+};
+</script></body></html>""", "text/html; charset=utf-8", reqId)
+    return
+  if path == "/tube/definir-senha" and req.reqMethod == HttpPost:
+    var token, senhaNova = ""
+    try:
+      let body = parseJson(req.body)
+      token = body{"token"}.getStr()
+      senhaNova = body{"senha"}.getStr()
+    except CatchableError: discard
+    let (okDef, whyDef) = definePassword(token, senhaNova)
+    if not okDef:
+      await server.sendJsonResponse(req, Http400,
+        %*{"error": whyDef}, reqId)
+      return
+    logJson("INFO", "PocketTube senha do dono definida",
+            [("request_id", reqId)])
+    await server.sendJsonResponse(req, Http200, %*{"ok": true}, reqId)
+    return
   if path == "/tube" or path == "/tube/":
     await server.sendTextResponse(req, Http200, PocketTubeHtml,
                                   "text/html; charset=utf-8", reqId)
@@ -683,13 +771,19 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
           %*{"items": itemsToJson(items)}, reqId)
         return
       if path == "/tube/video":
+        if not tubeOwner:
+          # Visitante: nunca extrai com a conta do dono.
+          await server.sendJsonResponse(req, Http401,
+            %*{"error": "audio economico so do dono, com senha",
+               "visitante": true}, reqId)
+          return
         let id = req.queryParam("id")
         if not validVideoId(id):
           await server.sendJsonResponse(req, Http400,
             %*{"error": "id de video invalido"}, reqId)
           return
         let quality = if req.queryParam("q") == "alta": "alta" else: "eco"
-        let (ok, video, why) = await tubeVideo(id, quality)
+        let (ok, video, why) = await tubeVideo(id, quality, owner = true)
         if not ok:
           await server.sendJsonResponse(req, Http502,
             %*{"error": why}, reqId)
@@ -718,6 +812,11 @@ proc handleRequest*(server: FloppyServer, req: Request) {.async.} =
     finally:
       server.activeMini -= 1
   if path == "/tube/audio":
+    if not tubeOwner:
+      await server.sendJsonResponse(req, Http401,
+        %*{"error": "audio economico so do dono, com senha",
+           "visitante": true}, reqId)
+      return
     await server.handleTubeAudio(req, reqId)
     return
 

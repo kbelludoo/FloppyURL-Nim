@@ -11,6 +11,13 @@
 ## contornar idade/paywall/DRM: video restrito devolve erro honesto.
 ## Nada de biblioteca baixada: so cache em memoria de busca/info e da
 ## URL do fluxo (expira sozinha); o audio passa direto, sem gravar.
+##
+## Cookies da conta dele (decisao do usuario em 2026-12-31, ele paga
+## Premium): se existir o arquivo privado de cookies, so a extracao
+## do audio o usa (--cookies). Busca e fotos seguem sem conta, para
+## a sessao ser usada o minimo possivel. Sem arquivo, comportamento
+## igual ao de antes (erro honesto + player oficial de reserva).
+## O conteudo do arquivo nunca vai para log, tela ou relatorio.
 
 import std/[asyncdispatch, httpclient, json, os, strutils, tables, times,
             uri]
@@ -56,6 +63,25 @@ proc ytDlpPath*(): string =
   let beside = getAppDir() / "yt-dlp"
   if fileExists(beside): return beside
   "yt-dlp"
+
+proc cookiesPath*(): string =
+  ## Caminho fixo e privado dos cookies: env ou ~/.config/floppyurl/
+  ## (fora do repo, fora da pasta servida). Nunca o conteudo, so o caminho.
+  let env = getEnv("FLOPPY_YT_COOKIES", "")
+  if env.len > 0: return env
+  getHomeDir() / ".config" / "floppyurl" / "youtube-cookies.txt"
+
+proc cookieArgs*(): seq[string] =
+  ## --cookies <arquivo> somente se o arquivo existir e nao estiver
+  ## vazio. Aperta a permissao para 600 toda vez, por seguranca.
+  let path = cookiesPath()
+  try:
+    if fileExists(path) and getFileSize(path) > 0:
+      setFilePermissions(path, {fpUserRead, fpUserWrite})
+      return @["--cookies", path]
+  except CatchableError:
+    discard
+  @[]
 
 proc validVideoId*(id: string): bool =
   if id.len != 11: return false
@@ -117,6 +143,10 @@ proc runYtDlp(args: seq[string],
       for line in output.splitLines():
         if line.strip().len > 0: last = line.strip()
       if "Sign in to confirm you" in output and "not a bot" in output:
+        if cookieArgs().len > 0:
+          return (false, "o YouTube barrou mesmo com a sessao salva " &
+            "(cookie vencido ou conta pedindo verificacao); a busca " &
+            "e as fotos funcionam, o audio economico nao saiu")
         return (false, "o YouTube barrou a extracao pelo IP da VPS " &
           "(pediu login anti-robo); a busca e as fotos funcionam, " &
           "o audio economico nao saiu desta vez")
@@ -125,6 +155,9 @@ proc runYtDlp(args: seq[string],
         return (false, "video com restricao de idade/login nao entra no PocketTube")
       if "Private video" in output:
         return (false, "video privado")
+      if "requested format is not available" in output.toLowerAscii():
+        return (false, "o YouTube nao entregou a faixa de audio " &
+          "nesta tentativa (trava de formato/token)")
       if "not available" in output.toLowerAscii():
         return (false, "video nao disponivel aqui")
       return (false, "o extrator falhou: " & last[0 ..< min(last.len, 160)])
@@ -192,22 +225,34 @@ proc streamExpiry(url: string): int64 =
       except CatchableError: discard
   getTime().toUnix() + 3000
 
-proc tubeVideo*(id, quality: string,
+proc potArgs*(): seq[string] =
+  ## Provedor de token PO (bgutil HTTP local, servico floppy-pot):
+  ## sem ele o YouTube so entrega storyboard mesmo com cookies.
+  ## Script sob demanda estourou o timeout na Oracle (14,5 s so para
+  ## abrir), por isso o servidor local aquecido, so em 127.0.0.1.
+  @["--extractor-args",
+    "youtubepot-bgutilhttp:base_url=http://127.0.0.1:4416"]
+
+proc tubeVideo*(id, quality: string, owner = false,
                 forceRefresh = false): Future[(bool, TubeVideo, string)] {.async.} =
   ## Info + URL da faixa so de audio. Qualidade economica por padrao
-  ## (~50 kbps medidos); "alta" sobe ate ~160 kbps.
-  let key = id & "|" & quality
+  ## (~50 kbps medidos); "alta" sobe ate ~160 kbps. Cookies da conta
+  ## SO no modo dono (owner=true); visitante nunca toca neles.
+  let key = id & "|" & quality & "|" & (if owner: "dono" else: "visita")
   pruneCache(videoCache, TubeVideoCacheSec)
   if not forceRefresh and videoCache.hasKey(key):
     let v = videoCache[key].value
     if v.streamExpires > getTime().toUnix():
       return (true, v, "")
-  let fmt = if quality == "alta": "ba[abr<=160]/bestaudio"
-            else: "ba[abr<=64]/ba[abr<=96]/bestaudio"
-  let (ok, output) = await runYtDlp(@[
-    "--no-warnings", "--no-playlist", "--dump-json",
-    "--socket-timeout", "15", "--retries", "1",
-    "-f", fmt, "https://www.youtube.com/watch?v=" & id], TubeTimeoutMs)
+  let fmt = if quality == "alta": "ba[abr<=160]/ba"
+            else: "ba[abr<=64]/ba[abr<=96]/ba"
+  var args = @["--no-warnings", "--no-playlist", "--dump-json",
+    "--socket-timeout", "15", "--retries", "1"]
+  if owner:
+    args.add(cookieArgs())
+    args.add(potArgs())
+  args.add(["-f", fmt, "https://www.youtube.com/watch?v=" & id])
+  let (ok, output) = await runYtDlp(args, TubeTimeoutMs)
   if not ok:
     return (false, TubeVideo(), output)
   var v: JsonNode
@@ -301,6 +346,9 @@ footer{color:#9fb0c1;font-size:.85rem;margin-top:28px}a{color:#58a6ff}
 <p>Busque, navegue só pelas fotos e clique para ouvir só o áudio.
 Uma foto pesa uns 12 KB e o áudio econômico uns 375 KB por minuto:
 dez minutos ouvindo gastam menos que abrir a página normal do YouTube.</p>
+<div class="row"><span id="modo">Modo visitante: busca e fotos livres, áudio pelo player oficial.</span>
+<button type="button" class="sec" id="btn-entrar">Entrar (dono)</button>
+<button type="button" class="sec" id="btn-sair" style="display:none">Sair</button></div>
 <form id="f">
 <input id="q" type="search" autocomplete="off" placeholder="Ex.: linguagem nim, notícias, nome da música">
 <button type="submit">Buscar</button>
@@ -325,13 +373,37 @@ dez minutos ouvindo gastam menos que abrir a página normal do YouTube.</p>
 <section id="proximos" class="grade"></section>
 </section>
 <footer><a href="/">← Voltar para a busca web do Floppy</a><br>
-Uso pessoal pelo seu Floppy. Vídeo com idade, login ou bloqueio não abre aqui.
-Quem tem o endereço deste Floppy consegue usar.</footer>
+Vídeo com idade, login ou bloqueio não abre aqui. Visitante usa sem a
+conta do dono; o áudio econômico é só do dono, com senha.</footer>
 </main>
 <script>
 var stats=document.getElementById('stats'),grade=document.getElementById('grade'),
 player=document.getElementById('player'),audio=document.getElementById('audio'),
-atual=null;
+atual=null,dono=false;
+async function verModo(){
+  try{
+    var r=await fetch('/tube/modo');var d=await r.json();dono=!!d.dono;
+  }catch(e){dono=false;}
+  document.getElementById('modo').textContent=dono?
+    'Modo dono: áudio econômico ligado.':
+    'Modo visitante: busca e fotos livres, áudio pelo player oficial. O áudio econômico é só do dono.';
+  document.getElementById('btn-entrar').style.display=dono?'none':'';
+  document.getElementById('btn-sair').style.display=dono?'':'none';
+}
+document.getElementById('btn-entrar').onclick=async function(){
+  var s=prompt('Senha do dono:');if(!s)return;
+  var r=await fetch('/tube/login',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({senha:s})});
+  if(r.ok){await verModo();stats.textContent='Entrou no modo dono.';}
+  else{var d=await r.json().catch(function(){return{};});
+    stats.textContent='Não entrou: '+(d.error||r.status);}
+};
+document.getElementById('btn-sair').onclick=async function(){
+  await fetch('/tube/logout',{method:'POST'});await verModo();
+  stats.textContent='Saiu do modo dono.';
+};
+verModo();
 function fmt(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB';}
 function dur(s){if(!s)return '';var h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;
 function p(x){return (x<10?'0':'')+x;}return h?h+':'+p(m)+':'+p(r):m+':'+p(r);}
@@ -343,7 +415,7 @@ function cartao(it){
   var d=document.createElement('span');d.className='d';
   d.textContent=(it.channel||'')+(it.duration?' · '+dur(it.duration):'');
   b.appendChild(img);b.appendChild(t);b.appendChild(d);
-  b.onclick=function(){abrir(it.id);};
+  b.onclick=function(){abrir(it);};
   return b;
 }
 async function buscar(q){
@@ -360,7 +432,24 @@ async function buscar(q){
     if(!d.items.length)stats.textContent='Nenhum vídeo encontrado.';
   }catch(e){stats.textContent='Falha na busca: '+e.message;}
 }
-async function abrir(id){
+async function abrir(it){
+  var id=(typeof it==='string')?it:it.id;
+  if(!dono){
+    atual=(typeof it==='string')?{id:id,title:'',channel:''}:it;
+    document.getElementById('foto').src='https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
+    document.getElementById('titulo').textContent=atual.title||'';
+    document.getElementById('canal').textContent=atual.channel||'';
+    document.getElementById('desc').textContent='';
+    audio.removeAttribute('src');
+    grade.innerHTML='';player.style.display='block';
+    document.getElementById('reserva').style.display='block';
+    document.getElementById('reserva-msg').textContent=
+      'Modo visitante: ouça pelo player oficial (baixa o vídeo junto). '+
+      'O áudio econômico, só o som, é do dono com senha.';
+    document.getElementById('embed').innerHTML='';
+    stats.textContent='Modo visitante, sem a conta do dono.';
+    proximos(atual);player.scrollIntoView();return;
+  }
   stats.textContent='Preparando o áudio ...';
   try{
     var qual=document.getElementById('qual').value;
