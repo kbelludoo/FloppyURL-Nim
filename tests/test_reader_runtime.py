@@ -318,6 +318,87 @@ class ReaderTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertFalse(d["evidence_found"])
 
+    def test_csv_integer_delimiters_are_not_decimal_literals(self):
+        raw = "cores,ram_mb\n12,8\n"
+        mime = "text/csv; header=present"
+        for query in ("12", "8"):
+            rc, d, _ = invoke(request(raw, content_type=mime, view="answer", query=query))
+            self.assertEqual(rc, 0)
+            self.assertTrue(d["evidence_found"])
+            self.assertEqual(d["exact_status"], "matched_in_evidence")
+            ev = d["evidence"][0]
+            self.assertEqual(ev["record_index"], 2)
+            self.assertEqual(ev["column_names"], ["cores", "ram_mb"])
+            self.assertEqual(ev["text"], "12,8")
+            self.assertNotIn("start_byte", ev)
+            self.assertIn("canonical CSV", d["offsets"])
+        rc, d, _ = invoke(request(raw, content_type=mime, view="answer", query="12,8"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(d["exact_status"], "missing_literal")
+        self.assertFalse(d["evidence_found"])
+
+    def test_csv_decimal_adjacent_integer(self):
+        raw = "lat_ms,cores\n0.247,12\n"
+        for q in ("0.247", "12", "0.247 12"):
+            rc, d, _ = invoke(request(raw, content_type="text/csv", view="answer", query=q))
+            self.assertEqual(rc, 0)
+            self.assertEqual(d["exact_status"], "matched_in_evidence")
+            self.assertEqual(d["evidence"][0]["text"], "0.247,12")
+        rc, d, _ = invoke(request(raw, content_type="text/csv", view="answer", query="0.247,12"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(d["exact_status"], "missing_literal")
+
+    def test_csv_quoted_decimal_and_multiline_record(self):
+        import csv
+        import io
+        raw = 'cores,ram_mb,note\r\n12,"12,8","linha um\r\nlinha ""dois"""\r\n3,9,outro\r\n'
+        mime = "text/csv; header=present"
+        rc, d, _ = invoke(request(raw, content_type=mime, view="answer", query="12,8 linha dois"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(d["exact_status"], "matched_in_evidence")
+        ev = d["evidence"][0]
+        self.assertEqual(ev["record_index"], 2)
+        oracle = list(csv.reader(io.StringIO(raw, newline="")))[1]
+        actual = next(csv.reader(io.StringIO(ev["text"], newline="")))
+        # Nim parsecsv normalizes embedded CRLF to LF; content remains decoded.
+        self.assertEqual([x.replace("\r\n", "\n") for x in actual],
+                         [x.replace("\r\n", "\n") for x in oracle])
+        self.assertEqual(ev["column_names"], ["cores", "ram_mb", "note"])
+        self.assertEqual(invoke(request(raw, content_type=mime))[1]["text"], raw)
+        self.assertEqual(d["source_sha256"], hashlib.sha256(raw.encode()).hexdigest())
+        self.assertEqual(d["extracted_text_sha256"], d["source_sha256"])
+
+    def test_csv_exact_constraints_do_not_cross_records_or_header(self):
+        raw = "cores,ram_mb,2027\n12,8,x\n10,9,y\n"
+        mime = "text/csv; header=present"
+        for q, status in [("12 9", "not_coincident"), ("2027 12", "missing_literal")]:
+            rc, d, _ = invoke(request(raw, content_type=mime, view="answer", query=q))
+            self.assertEqual(rc, 0)
+            self.assertEqual(d["exact_status"], status)
+            self.assertFalse(d["evidence_found"])
+
+    def test_csv_unit_is_not_borrowed_from_another_field(self):
+        raw = 'value,unit\n12,ms\n"12 ms",x\n'
+        rc, d, _ = invoke(request(raw, content_type="text/csv; header=present",
+                                  view="answer", query="12 ms"))
+        self.assertEqual(rc, 0)
+        self.assertTrue(d["evidence_found"])
+        self.assertEqual([e["record_index"] for e in d["evidence"]], [3])
+        rc, d, _ = invoke(request("value,unit\n12,ms\n",
+                                  content_type="text/csv; header=present",
+                                  view="answer", query="12 ms"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(d["exact_status"], "missing_literal")
+
+    def test_csv_oversize_record_abstains_and_does_not_fake_offsets(self):
+        raw = "cores,note\n12," + "a" * 950 + "\n"
+        rc, d, _ = invoke(request(raw, content_type="text/csv; header=present",
+                                  view="answer", query="12"))
+        self.assertEqual(rc, 0)
+        self.assertEqual(d["exact_status"], "not_coincident")
+        self.assertFalse(d["evidence_found"])
+        self.assertEqual(d["csv_oversize_records"], 1)
+
     def test_limits_and_malformed(self):
         for req in [request("x"*(1024*1024+1)), request(content_type="application/octet-stream"),
                     request(http_status="200"), {"url":BASE}]:
