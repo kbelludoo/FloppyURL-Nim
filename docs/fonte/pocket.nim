@@ -3,7 +3,8 @@
 #   nim js -d:release --opt:size -o:../pocket.js pocket.nim
 #
 # Empacota texto/HTML no formato do PocketWeb V2 do projeto:
-#   v2;deflate;[1/1];<sha256>;<base64url do deflate cru (RFC 1951)>
+#   web: v2;deflate;[1/1];<sha256 texto>;<base64url deflate cru>
+#   nativo: v2;deflate;[1/1];<sha256 codificado>;<sha256 chunk>;<dados>
 # e coloca tudo no fragmento (#...) do link. Nada sai do aparelho:
 # comprimir, gerar o link e desempacotar acontecem no navegador de
 # quem usa. Conteudo empacotado nunca roda script nesta pagina:
@@ -79,15 +80,31 @@ proc b64urlDecodificar(s: string): seq[int] =
 proc montarPayload(hash, dados: string): string =
   "v2;deflate;[1/1];" & hash & ";" & dados
 
-proc separarPayload(payload: string): tuple[hash, dados: string, ok: bool] =
+proc hashValido(s: string): bool =
+  s.len == 64 and s.allCharsInSet({'0'..'9', 'a'..'f'})
+
+proc separarPayload(payload: string): tuple[hash, dados: string,
+                                            hashCodificado, ok: bool] =
   var p = payload.strip()
   if p.startsWith("#"): p = p[1 .. ^1]
   try: p = $decodificarUri(p.cstring)
-  except CatchableError: discard
+  except CatchableError: return ("", "", false, false)
   let partes = p.split(';')
-  if partes.len != 5 or partes[0] != "v2" or partes[1] != "deflate":
-    return ("", "", false)
-  (partes[3], partes[4], true)
+  if partes.len notin [5, 6] or partes[0] != "v2" or
+      partes[1] != "deflate" or partes[2] != "[1/1]" or
+      not hashValido(partes[3]):
+    return ("", "", false, false)
+  let nativo = partes.len == 6
+  # Formato do packager nativo: hash total e hash do chunk [1/1]
+  # são iguais, ambos SHA-256 da string base64url. O formato web
+  # existente possui um único SHA-256 do conteúdo descomprimido.
+  if nativo and partes[3] != partes[4]:
+    return ("", "", false, false)
+  let dados = partes[^1]
+  if dados.len == 0 or not dados.allCharsInSet(
+      {'A'..'Z', 'a'..'z', '0'..'9', '-', '_'}):
+    return ("", "", false, false)
+  (partes[3], dados, nativo, true)
 
 proc empacotarTexto(conteudo: string): Future[string] {.async.} =
   let buf = await deflateBuf(conteudo.cstring)
@@ -96,11 +113,19 @@ proc empacotarTexto(conteudo: string): Future[string] {.async.} =
   return montarPayload(hash, b64urlCodificar(bytes))
 
 proc desempacotarPayload(payload: string): Future[string] {.async.} =
-  let (hash, dados, ok) = separarPayload(payload)
+  let (hash, dados, hashCodificado, ok) = separarPayload(payload)
   if not ok:
     raise newException(ValueError, "link pocket não reconhecido")
-  let texto = $await inflateTexto(u8(b64urlDecodificar(dados)))
-  if hash.len == 64:
+  let bytes = b64urlDecodificar(dados)
+  if b64urlCodificar(bytes) != dados:
+    raise newException(ValueError, "base64url inválido")
+  if hashCodificado:
+    let conferido = $await sha256Hex(dados.cstring)
+    if conferido != hash:
+      raise newException(ValueError,
+        "hash não confere: o link chegou cortado ou alterado")
+  let texto = $await inflateTexto(u8(bytes))
+  if not hashCodificado:
     let conferido = $await sha256Hex(texto.cstring)
     if conferido != hash:
       raise newException(ValueError,
