@@ -1,0 +1,67 @@
+namespace floppy_cache_pilot
+
+// Experimental pure policy only; never reads/writes cache files or authorizes input.
+// std.crypto SHA-256 is unaudited per the bundled Blood guide; parity tests only.
+pub fn cache_key(pin: str, scope: str, raw: [u8]) -> str {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("floppy.snapshot-answer-cache.v1")
+    bytes.push_byte(0)
+    bytes.push_str(pin)
+    bytes.push_byte(0)
+    bytes.push_str(scope)
+    bytes.push_byte(0)
+    bytes.push_bytes(raw)
+    std.enc.hex_32(std.crypto.sha256(bytes.view_of()))
+}
+
+pub fn hex_key(value: [u8]) -> bool {
+    if value.len() != 64 {
+        return false
+    }
+    for b in value {
+        if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn live(created: i64, now: i64, ttl: i64) -> bool {
+    if created < 0 || created > now {
+        return false
+    }
+    now - created < ttl
+}
+
+// Fixture replay CLI only. No request acceptance or authority implied.
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let input = std.sys.Stdio.read_all_bytes(2097152)?.to_str()?
+    for line in input.lines() {
+        let p = line.split("|")
+        if p.len() == 0 || line.is_empty() {
+            continue
+        }
+        if p[0] == "key" && p.len() == 4 {
+            let raw = std.enc.hex_decode_vec(p[3])?
+            if raw.len() > 262144 || !hex_key(std.bytes.of_str(p[1])) {
+                return 2
+            }
+            let key = cache_key(p[1], p[2], raw)
+            std.sys.Stdio.write_out("$key\n")?
+        } else if p[0] == "hex" && p.len() == 2 {
+            let ok = hex_key(std.enc.hex_decode_vec(p[1])?)
+            std.sys.Stdio.write_out(if ok { "true\n" } else { "false\n" })?
+        } else if p[0] == "ttl" && p.len() == 4 {
+            let ok = live(std.num.parse_i64(p[1])?, std.num.parse_i64(p[2])?, std.num.parse_i64(p[3])?)
+            std.sys.Stdio.write_out(if ok { "true\n" } else { "false\n" })?
+        } else {
+            return 2
+        }
+    }
+    0
+}
+test "smoke" {
+    assert cache_key("0000000000000000000000000000000000000000000000000000000000000000", "synthetic", std.bytes.of_str("abc")) == "cf382aafc5e216f2544e8d3992bfd938310fe7f90400d71dc1733e2da4b61e4a"
+    assert live(10,609,600)
+    assert !hex_key(std.bytes.of_str("ab"))
+}
