@@ -38,8 +38,30 @@ cache key. Changed source or query misses.
 
 ## Protocol and limits
 
-Supports a deliberately narrow MCP 2024-11-05 handshake (empty client
-capabilities); other versions/capabilities are not claimed compatible.
+Supports a narrow legacy MCP initialize handshake for the implemented
+tool subset, choosing the requested supported version among
+`2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25`. An
+unsupported date-shaped request receives the newest implemented legacy
+version; an incompatible client must disconnect. The current stateless
+`2026-07-28` lifecycle is not implemented: `server/discover` returns
+method-not-found so a client with legacy fallback can initialize.
+
+The bounded handshake accepts standard, narrowly typed roots, sampling,
+elicitation, tasks and inert experimental-marker metadata, optional
+client identity labels/icons, and progressToken. They are discarded,
+never persisted or echoed, never grant permission, and do not enable
+roots, network, sampling, elicitation, tasks, icon reads/fetching or
+progress callbacks. Unknown/malformed capability markers or request
+metadata are rejected. Only the snapshot tool is advertised. Handshake
+is limited to 8 KiB. This is a deliberately limited legacy subset, not
+a full MCP conformance claim.
+
+Primary references: [legacy lifecycle and version negotiation](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle),
+[legacy schema](https://modelcontextprotocol.io/specification/2025-11-25/schema)
+and [current stateless changes](https://modelcontextprotocol.io/specification/2026-07-28/changelog).
+[OpenCode's documented MCP settings](https://opencode.ai/docs/mcp-servers)
+describe legacy fallback; that is not a tested claim about a configured
+client on this PC.
 NDJSON and bounded legacy Content-Length framing are accepted. Raw
 requests are limited to 256 KiB, body to 128 KiB, query to 256 bytes,
 JSON depth to 12. Unknown fields, unsupported methods, duplicate decoded
@@ -85,9 +107,14 @@ tests before configuring any agent.
 ## Native evidence
 
 Windows native Nim 2.4.2, amd64, release ORC:
-- 80 protocol, input, cache and evidence checks; additional protected
+- 105 protocol, negotiation, input, cache and evidence checks; additional protected
   broad-DACL and reparse-root rejection plus original owner-only test
   store restoration byte-for-byte.
+- All four legacy versions negotiate with typed standard client metadata,
+  unsupported date offers the latest legacy version, modern discovery
+  reports unsupported and permits legacy fallback. Client capability
+  declarations never authorize callbacks. Malformed/oversized handshake
+  and task/unknown request metadata are rejected.
 - Actual direct reader evidence parity; cold=1 deterministic reader
   execution, warm=0. 12 concurrent identical public snapshots →
   1 miss, 11 hits. Changed body/query both miss. TTL and corruption
@@ -99,5 +126,9 @@ Windows native Nim 2.4.2, amd64, release ORC:
 
 This is deterministic reader work and payload-byte evidence, **not**
 measured billed tokens, provider/model latency, quota savings, general
-client compatibility, or live deployment. No provider/network calls
+client compatibility, or live deployment. No independently installed
+MCP Python/Node SDK was available on the native Windows test computer;
+no packages were downloaded or unverified client/provider invocation
+attempted. The negotiation tests use bounded local JSON-RPC fixtures,
+not an official SDK or real Antigravity/OpenCode/Kiro session. No provider/network calls
 were used in tests.

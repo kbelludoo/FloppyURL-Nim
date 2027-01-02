@@ -52,7 +52,7 @@ function New-TestStore([string]$path,[bool]$broad){
 }
 $store=Join-Path $work 'private-store'; $saved=Join-Path $work 'private-store-saved'
 New-TestStore $store $false
-$manifest="floppy.snapshot-evidence.mcp.v1`nupstream=$commit`nprotocol=2024-11-05`nnim=2.4.2 windows amd64 release orc`nnim_sha256="+(Get-FileHash -Algorithm SHA256 -LiteralPath $nim).Hash.ToLowerInvariant()+"`nPublicOrigin=$origin`nTtlSeconds=600`nMaxEntries=64`nCacheDir=$store`nrequest_bytes=262144`nsnapshot_body_bytes=131072`nquery_bytes=256`nmax_json_depth=12`nevidence_text_bytes=8192`nwire_response_bytes=32768`nscope=explicit_synthetic_or_public`n"
+$manifest="floppy.snapshot-evidence.mcp.v1`nupstream=$commit`nprotocol=legacy_2024-11-05_2025-03-26_2025-06-18_2025-11-25`nhandshake_bytes=8192`nnim=2.4.2 windows amd64 release orc`nnim_sha256="+(Get-FileHash -Algorithm SHA256 -LiteralPath $nim).Hash.ToLowerInvariant()+"`nPublicOrigin=$origin`nTtlSeconds=600`nMaxEntries=64`nCacheDir=$store`nrequest_bytes=262144`nsnapshot_body_bytes=131072`nquery_bytes=256`nmax_json_depth=12`nevidence_text_bytes=8192`nwire_response_bytes=32768`nscope=explicit_synthetic_or_public`n"
 foreach($f in $files){$manifest+="$f="+(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $work $f)).Hash.ToLowerInvariant()+"`n"}
 [IO.File]::WriteAllText((Join-Path $work 'build-manifest.txt'),$manifest,$utf8)
 $id=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $work 'build-manifest.txt')).Hash.ToLowerInvariant()

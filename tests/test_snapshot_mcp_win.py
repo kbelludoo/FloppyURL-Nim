@@ -142,4 +142,51 @@ for label,data in [
  ('truncated frame',b'Content-Length: 20\r\n\r\n{}'),('truncated header',b'Content-Length: 2\r\n'),
  ('LF only framing',b'Content-Length: 2\n\n{}'),('oversize NDJSON',b'x'*262145+b'\n'),('partial NDJSON',b'{}'),('empty line',b'\n')]:
  r=run(data);ok(label,r.returncode==2 and not r.stdout and r.stderr.strip()==b'invalid transport; connection closed')
+# Legacy version negotiation and inert standard client metadata (no calls back).
+caps={'roots':{'listChanged':True},'sampling':{'context':{},'tools':{}},
+      'elicitation':{'form':{},'url':{}},
+      'tasks':{'list':{},'cancel':{},'requests':{'sampling':{'createMessage':{}},'elicitation':{'create':{}}}},
+      'experimental':{'fixture.marker':{}}}
+info={'name':'synthetic-client','version':'1','title':'Fixture',
+      'description':'Inert client metadata','websiteUrl':'https://public.example/',
+      'icons':[{'src':'https://public.example/icon.png','mimeType':'image/png','sizes':['48x48'],'theme':'light'}]}
+def h(version,c=caps,i=info,meta=None):
+ params={'protocolVersion':version,'clientInfo':i,'capabilities':c}
+ if meta is not None:params['_meta']=meta
+ return req(1,'initialize',params)
+for ver in ['2024-11-05','2025-03-26','2025-06-18','2025-11-25']:
+ rr=lines(h(ver,meta={'progressToken':'opaque'}),note,req(2,'tools/list',{'_meta':{'progressToken':4}}),
+          req(3,'tools/call',{'name':'snapshot_evidence','arguments':args(s),'_meta':{'progressToken':5}}))
+ ok('legacy negotiate '+ver, len(rr)==3 and rr[0]['result']['protocolVersion']==ver and
+    rr[0]['result']['capabilities']=={'tools':{}} and rr[0]['result']['serverInfo']['name']=='floppy-snapshot-evidence' and
+    payload(rr[2])['cache_status']=='hit')
+# An unsupported syntactically valid legacy negotiation offers newest implemented version.
+ok('unsupported version offer is latest implemented legacy',lines(h('2026-01-01'))[0]['result']['protocolVersion']=='2025-11-25')
+rr=lines(req(0,'server/discover'),h('2025-11-25'),note,req(2,'tools/list'))
+ok('modern discovery not supported; legacy fallback can initialize',err(rr[0],-32601) and rr[1]['result']['protocolVersion']=='2025-11-25' and len(rr)==3)
+rr=lines(h('2025-11-25'),note,req(2,'roots/list',{}),req(3,'sampling/createMessage',{}),req(4,'elicitation/create',{}),req(5,'tasks/list',{}),req(6,'resources/list',{}))
+ok('advertised client capabilities never grant server authority',len(rr)==6 and all(err(x,-32601) for x in rr[1:]))
+for label,i in [
+ ('roots wrong type',h('2025-11-25',{'roots':[]})),
+ ('roots flag wrong type',h('2025-11-25',{'roots':{'listChanged':1}})),
+ ('sampling marker wrong type',h('2025-11-25',{'sampling':{'tools':[]}})),
+ ('elicitation marker wrong type',h('2025-11-25',{'elicitation':{'form':False}})),
+ ('tasks nesting unknown',h('2025-11-25',{'tasks':{'requests':{'shell':{}}}})),
+ ('unknown capability',h('2025-11-25',{'terminal':{}})),
+ ('experimental nonempty payload',h('2025-11-25',{'experimental':{'x':{'payload':'synthetic'}}})),
+ ('unknown client metadata key',h('2025-11-25',i=dict(info,unknown='synthetic'))),
+ ('malformed icons',h('2025-11-25',i=dict(info,icons=[{'src':False}]))),
+ ('oversized icon label',h('2025-11-25',i=dict(info,icons=[{'src':'x'*2049}]))),
+ ('oversized handshake',h('2025-11-25',i=dict(info,icons=[{'src':'x'*2048} for _ in range(8)]))),
+ ('invalid month',h('2025-99-11')),
+ ('unknown handshake meta',h('2025-11-25',meta={'unknown':'synthetic'})),
+ ('wrong handshake progress token type',h('2025-11-25',meta={'progressToken':[]}))]:
+ ok(label,err(lines(i)[0],-32602))
+for label,p in [
+ ('task augmentation not negotiated',{'name':'snapshot_evidence','arguments':args(s),'task':{}}),
+ ('unknown tool meta key',{'name':'snapshot_evidence','arguments':args(s),'_meta':{'unknown':'synthetic'}}),
+ ('wrong tool progress token type',{'name':'snapshot_evidence','arguments':args(s),'_meta':{'progressToken':False}})]:
+ ok(label,err(lines(h('2025-11-25'),note,req(2,'tools/call',p))[1],-32602))
+ok('unknown pagination cursor refused',err(lines(h('2025-11-25'),note,req(2,'tools/list',{'cursor':'unknown'}))[1],-32602))
+
 print('TOTAL',n)

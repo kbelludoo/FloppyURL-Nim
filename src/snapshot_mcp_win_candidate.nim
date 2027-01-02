@@ -10,7 +10,9 @@ const
   MaxHeader = 128
   MaxHeaders = 2
   MaxDepth = 12
-  Protocol = "2024-11-05"
+  LatestLegacyProtocol = "2025-11-25"
+  LegacyProtocols = ["2024-11-05","2025-03-26","2025-06-18","2025-11-25"]
+  MaxHandshakeBytes = 8192
 type
   InputError = object of CatchableError
   Frame = object
@@ -173,6 +175,78 @@ proc at(n: JsonNode,k:string):JsonNode =
   if n!=nil and n.kind==JObject and n.hasKey(k): n[k] else: nil
 proc validId(n:JsonNode):bool =
   n!=nil and (n.kind==JInt or validString(n,128))
+proc protocolVersion(n:JsonNode):string =
+  if not validString(n,10) or n.getStr.len!=10: return ""
+  let s=n.getStr
+  for i,ch in s:
+    if i in [4,7]:
+      if ch!='-': return ""
+    elif ch notin {'0'..'9'}: return ""
+  let month=(ord(s[5])-48)*10+ord(s[6])-48
+  let day=(ord(s[8])-48)*10+ord(s[9])-48
+  if month notin 1..12 or day notin 1..31: return ""
+  # Legacy negotiation: choose an implemented protocol; never claim modern
+  # stateless support. Client must disconnect if it cannot use the offer.
+  if s in LegacyProtocols: s else: LatestLegacyProtocol
+proc markerFields(n:JsonNode, optional:openArray[string]):bool =
+  if not fields(n,[],optional): return false
+  for k in n.keys:
+    if not fields(n[k],[],[]): return false
+  true
+proc clientCapabilities(n:JsonNode):bool =
+  # Metadata only: never saved, acted on, echoed, or exposed by our server.
+  if not fields(n,[],["roots","sampling","elicitation","tasks","experimental"]): return false
+  if n.hasKey("roots"):
+    let r=n["roots"]
+    if not fields(r,[],["listChanged"]): return false
+    if r.hasKey("listChanged") and r["listChanged"].kind!=JBool: return false
+  if n.hasKey("sampling") and not markerFields(n["sampling"],["context","tools"]): return false
+  if n.hasKey("elicitation") and not markerFields(n["elicitation"],["form","url"]): return false
+  if n.hasKey("tasks"):
+    let t=n["tasks"]
+    if not fields(t,[],["list","cancel","requests"]): return false
+    for k in ["list","cancel"]:
+      if t.hasKey(k) and not fields(t[k],[],[]): return false
+    if t.hasKey("requests"):
+      let r=t["requests"]
+      if not fields(r,[],["sampling","elicitation"]): return false
+      if r.hasKey("sampling") and not markerFields(r["sampling"],["createMessage"]): return false
+      if r.hasKey("elicitation") and not markerFields(r["elicitation"],["create"]): return false
+  if n.hasKey("experimental"):
+    let ex=n["experimental"]
+    if ex.kind!=JObject or ex.len>16: return false
+    for k,v in ex.pairs:
+      # Only inert, bounded empty marker declarations; no extension support.
+      if not validString(%k,128) or not fields(v,[],[]): return false
+  true
+proc clientInfo(n:JsonNode):bool =
+  if not fields(n,["name","version"],["title","description","websiteUrl","icons"]): return false
+  if not validString(n["name"],128) or not validString(n["version"],64): return false
+  for (k,limit) in [("title",256),("description",1024),("websiteUrl",2048)]:
+    if n.hasKey(k) and not validString(n[k],limit): return false
+  if n.hasKey("icons"):
+    let icons=n["icons"]
+    if icons.kind!=JArray or icons.len>8: return false
+    for icon in icons:
+      # Icon URI and website are untrusted labels, never fetched or decoded.
+      if not fields(icon,["src"],["mimeType","sizes","theme"]) or not validString(icon["src"],2048): return false
+      if icon.hasKey("mimeType") and not validString(icon["mimeType"],128): return false
+      if icon.hasKey("theme") and (not validString(icon["theme"],5) or icon["theme"].getStr notin ["light","dark"]): return false
+      if icon.hasKey("sizes"):
+        let sizes=icon["sizes"]
+        if sizes.kind!=JArray or sizes.len>8: return false
+        for size in sizes:
+          if not validString(size,32): return false
+  true
+proc clientMeta(p:JsonNode):bool =
+  # Legacy standard progressToken is accepted but ignored. No progress
+  # emission, no tasks, no other metadata interpreted as authority.
+  if p==nil or not p.hasKey("_meta"): return true
+  let m=p["_meta"]
+  fields(m,[],["progressToken"]) and (not m.hasKey("progressToken") or validId(m["progressToken"]))
+proc optionalMeta(p:JsonNode):bool =
+  p==nil or (fields(p,[],["_meta"]) and clientMeta(p))
+
 proc send(n:JsonNode, framed:bool) =
   let body = $n
   if framed: stdout.write("Content-Length: " & $body.len & "\r\n\r\n" & body)
@@ -254,31 +328,30 @@ proc serve(raw:string, state:var State):JsonNode =
   let p=at(r,"params")
   if id==nil:
     if methodName=="notifications/initialized" and state==waitingInitialized and
-       (p==nil or fields(p,[],[])): state=ready
+       optionalMeta(p): state=ready
     return nil # no reply to notifications; no other side effect
   if not validId(id): return err(newJNull(),-32600,"Invalid Request")
   case methodName
   of "initialize":
-    if state!=fresh or not fields(p,["protocolVersion","clientInfo","capabilities"],[]) or
-       not validString(at(p,"protocolVersion"),32) or
-       p["protocolVersion"].getStr!=Protocol or
-       not fields(at(p,"clientInfo"),["name","version"],[]) or
-       not validString(at(p["clientInfo"],"name"),128) or
-       not validString(at(p["clientInfo"],"version"),64) or
-       not fields(at(p,"capabilities"),[],[]):
+    if state!=fresh or raw.len>MaxHandshakeBytes or
+       not fields(p,["protocolVersion","clientInfo","capabilities"],["_meta"]) or
+       not clientMeta(p) or not clientInfo(at(p,"clientInfo")) or
+       not clientCapabilities(at(p,"capabilities")):
       return err(id,-32602,"Unsupported initialize parameters")
+    let selected=protocolVersion(at(p,"protocolVersion"))
+    if selected.len==0: return err(id,-32602,"Unsupported initialize parameters")
     state=waitingInitialized
-    return reply(id,%*{"protocolVersion":Protocol,"capabilities":{"tools":{}},
+    return reply(id,%*{"protocolVersion":selected,"capabilities":{"tools":{}},
       "serverInfo":{"name":"floppy-snapshot-evidence","version":"0.1.0"}})
   of "ping":
-    if p!=nil and not fields(p,[],[]): return err(id,-32602,"Invalid params")
+    if not optionalMeta(p): return err(id,-32602,"Invalid params")
     return reply(id,newJObject())
   of "tools/list":
-    if state!=ready or (p!=nil and not fields(p,[],[])):
+    if state!=ready or not optionalMeta(p):
       return err(id,-32602,"Invalid params or initialization")
     return reply(id,%*{"tools":[snapshotTool()]})
   of "tools/call":
-    if state!=ready or not fields(p,["name","arguments"],[]) or
+    if state!=ready or not fields(p,["name","arguments"],["_meta"]) or not clientMeta(p) or
        not validString(at(p,"name"),128): return err(id,-32602,"Invalid params or initialization")
     if p["name"].getStr!="snapshot_evidence":
       return err(id,-32601,"Generic cache, replay and filesystem operations disabled")
