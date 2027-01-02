@@ -124,11 +124,57 @@ Windows native Nim 2.4.2, amd64, release ORC:
   evidence text and offsets match; no raw source-body field.
 - Input/framing rejection did not create/update cache entries.
 
+## Optional official SDK interoperability smoke (Windows)
+
+The native JSON-RPC suite above is independent of the provider SDK.
+An additional offline smoke uses an **already installed, trusted**
+`@modelcontextprotocol/sdk` 1.32.2. It neither installs a package nor
+accesses a provider account. `tests/sdk-smoke.cjs` accepts an absolute
+SDK package root, an exact reviewed native executable, a fresh fixture,
+and the expected executable SHA-256 (all from the operator's own
+reviewed build). It invokes the actual SDK Client with stdio, initializes,
+lists tools and calls `snapshot_evidence` twice in two independent
+processes. It fails if results or offsets differ.
+
+Prerequisites: use a **new** temporary fixture, not an existing cache,
+and prepare it by reviewing the test runner's pinned-source, owner-only
+ACL, marker, build-manifest and compilation steps through the MCP build
+(before running its other smoke tests). The executable must be compiled
+for this exact fixture's `private-store` path; that store must contain
+only the original marker. Record its executable SHA-256 separately.
+Never clear an existing store or change the execution policy to satisfy
+this test. Leave existing SDK/client and user profile configuration
+unchanged.
+
+Launch the script with a cleared process environment: only trusted
+SystemRoot, SystemDrive and PATH plus new, empty, direct-child fixture
+directories for HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP,
+XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_CACHE_HOME. The script checks the
+absolute paths, fresh directories, manifest/store binding, binary hash
+and SDK package identity/version. A process launcher such as PowerShell
+ProcessStartInfo (UseShellExecute=false) can supply this environment.
+Use only the reviewed installed SDK, no network, package download, or
+provider/session startup.
+
+```text
+node tests/sdk-smoke.cjs <absolute-installed-sdk-root> <absolute-fixture/snapshot-mcp.exe> <absolute-fresh-fixture> <expected-lowercase-exe-sha256>
+```
+
+In two native fresh builds with the official SDK 1.32.2, both actual
+sessions listed exactly `snapshot_evidence`. The independent cold/warm
+calls returned identical verified evidence, with one reader execution
+then zero. Synthetic source: 43,920 bytes; request arguments: 45,068
+bytes; SDK result: 654/653 bytes. Both source and evidence SHA-256 and
+byte-offset substrings were verified. No fetch, model answer, provider
+call or global installation; the parameterized smoke passed again.
+
 This is deterministic reader work and payload-byte evidence, **not**
-measured billed tokens, provider/model latency, quota savings, general
-client compatibility, or live deployment. No independently installed
-MCP Python/Node SDK was available on the native Windows test computer;
-no packages were downloaded or unverified client/provider invocation
-attempted. The negotiation tests use bounded local JSON-RPC fixtures,
-not an official SDK or real Antigravity/OpenCode/Kiro session. No provider/network calls
-were used in tests.
+measured billed tokens, provider/model latency, quota savings, a claim
+of universal client compatibility, or live deployment. In particular,
+a large source passed in a model-generated tool argument is not itself
+a token saving. Actual SDK interoperability does not establish
+Antigravity/OpenCode/Kiro registration or operation. OpenCode's isolated
+startup attempted external network before the handshake and was stopped;
+no connection was forwarded and no handshake was observed. Do not
+consider that a Floppy protocol failure or retry a blocked startup as a
+workaround.
