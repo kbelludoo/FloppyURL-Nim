@@ -228,3 +228,7 @@ node tests/test_pocketweb_interop.cjs ./floppy-server-nim
 ```
 
 A suíte principal habilita a rota de erro simulado apenas no teste que exige HTTP 500; a configuração normal mantém 404. Em Linux, a amostra RSS da suíte lê `VmRSS` em `/proc/self/status`; estabilidade durante 10 mil pedidos não prova ausência universal de vazamentos.
+
+## Cache opcional de snapshots para IAs (Linux)
+
+O cache determinístico de `--read` tem escopo separado e opt-in para snapshots `text/plain` públicos ou sintéticos, com replay verificável e sem chamadas a provedores de IA. Veja [configuração, limites e testes offline](docs/SNAPSHOT_CACHE.md).
